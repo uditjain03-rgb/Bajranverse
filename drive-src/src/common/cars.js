@@ -283,12 +283,64 @@ function hull(L, W, H, o = {}) {
   const deck = new THREE.Shape(); for (let i = 0; i <= n; i++) { const t = i / n, s = sec(t); deck.lineTo(L / 2 - t * L, s[m][0]); } for (let i = n; i >= 0; i--) { const t = i / n, s = sec(t); deck.lineTo(L / 2 - t * L, s[0][0]); }
   const dg = new THREE.ShapeGeometry(deck); dg.rotateX(PI / 2); // shape (z, x) → x-z plane
   const p = dg.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getX(i), x = p.getZ(i); const t = (L / 2 - z) / L; p.setXYZ(i, x, sec(Math.min(1, Math.max(0, t)))[m][1] - 0.01, z); } dg.computeVertexNormals();
-  return { hull: g, deck: dg, sheerAt: t => sec(t)[m][1], widthAt: t => sec(t)[m][0] };
+  // half the width of the hull at height y (inside a seating well)
+  const halfAt = (t, y) => { const s = sec(t); for (let j = m; j > m / 2; j--) { const [x1, y1] = s[j], [x0, y0] = s[j - 1]; if (y <= y1 && y >= y0) return x0 + (x1 - x0) * (y - y0) / Math.max(1e-4, y1 - y0); } return s[Math.ceil(m / 2)][0]; };
+  return { hull: g, deck: dg, sheerAt: t => sec(t)[m][1], widthAt: t => sec(t)[m][0], halfAt };
 }
+const ct = t => Math.min(1, Math.max(0, t));
+function bands(g, c2, f) { const p = g.attributes.position, c = g.attributes.color, k = new THREE.Color(c2); for (let i = 0; i < p.count; i++) if (f(p.getX(i), p.getY(i), p.getZ(i))) c.setXYZ(i, k.r, k.g, k.b); return g; }
+// a piece of deck at the gunwale between ta and tb (0 stern … 1 bow)
+function deckSlice(h, L, ta, tb, col, dy = 0.005) {
+  const fd = new THREE.Shape(), N = 16, tt = i => ta + (tb - ta) * i / N;
+  fd.moveTo(L / 2 - tt(0) * L, h.widthAt(tt(0))); for (let i = 1; i <= N; i++) fd.lineTo(L / 2 - tt(i) * L, h.widthAt(tt(i))); for (let i = N; i >= 0; i--) fd.lineTo(L / 2 - tt(i) * L, -h.widthAt(tt(i)));
+  const g = new THREE.ShapeGeometry(fd); g.rotateX(PI / 2);
+  const p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < p.count; i++) { const z = p.getX(i), x = p.getZ(i); p.setXYZ(i, x, h.sheerAt(ct((L / 2 - z) / L)) + dy, z); n.setXYZ(i, 0, 1, 0); }
+  return part(g, col, 0.35);
+}
+// THE SEATING WELL of every boat: the floor is sunk below the gunwale (drop) and a coaming wall rises above it (coam), so
+// the rescued animals sit INSIDE the boat on padded benches, with only their heads and shoulders showing over the side.
+// c: { t0, t1 (stern end, bow end), drop, coam, cols [x], rows [z], cross (benches across), cush, liner, cap }
+function seating(body, h, B, c) {
+  const L = B.L, sh = Math.min(h.sheerAt(c.t0), h.sheerAt(c.t1)), drop = Math.min(c.drop ?? 0.4, sh - 0.06), fl = sh - drop, z0 = L / 2 - c.t0 * L - 0.04, z1 = L / 2 - c.t1 * L + 0.04;
+  const wt = Math.min(h.widthAt(c.t0), h.widthAt(c.t1)) - 0.05, wb = drop > 0.03 ? Math.max(0.3, Math.min(h.halfAt(c.t0, fl), h.halfAt(c.t1, fl)) - 0.05) : wt;
+  const liner = c.liner ?? 0xe4e8ec, len = z0 - z1, zm = (z0 + z1) / 2;
+  if (drop > 0.03) {
+    const trap = (z, flip) => { const s = new THREE.Shape(); s.moveTo(-wb, fl); s.lineTo(wb, fl); s.lineTo(wt, sh + 0.01); s.lineTo(-wt, sh + 0.01); s.lineTo(-wb, fl); const g = new THREE.ShapeGeometry(s); if (flip) g.rotateY(PI); g.translate(0, 0, z); return g; };
+    body.push(part(trap(z1), liner, 0.3), part(trap(z0, true), liner, 0.3), part(box(wb * 2 + 0.06, 0.05, len, 0, fl - 0.02, zm), c.floor ?? 0xb0b8c2, 0.2));
+    for (const sd of [-1, 1]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([sd * wb, fl, z1, sd * wt, sh, z1, sd * wb, fl, z0, sd * wt, sh, z0], 3)); g.setIndex(sd > 0 ? [0, 2, 1, 1, 2, 3] : [0, 1, 2, 1, 3, 2]); g.computeVertexNormals(); body.push(part(g, liner, 0.3)); }
+  }
+  const top = sh + (c.coam || 0);
+  if (c.coam) { for (const sd of [-1, 1]) body.push(part(box(0.07, c.coam + 0.03, len + 0.07, sd * (wt - 0.03), sh + c.coam / 2, zm), c.coamC ?? liner, 0.5)); body.push(part(box(2 * wt, c.coam + 0.03, 0.07, 0, sh + c.coam / 2, z1), c.coamC ?? liner, 0.5), part(box(2 * wt, c.coam + 0.03, 0.07, 0, sh + c.coam / 2, z0), c.coamC ?? liner, 0.5)); }
+  // a padded rim along the top of the sides, and across the back
+  for (const sd of [-1, 1]) body.push(part(rbox(0.2, 0.1, len + 0.12, 0.045, sd * (wt - 0.07), top + 0.03, zm), c.cap ?? 0xf6f6f6, 0.5));
+  body.push(part(rbox(2 * wt - 0.1, 0.1, 0.18, 0.045, 0, top + 0.03, z0 - 0.04), c.cap ?? 0xf6f6f6, 0.5));
+  // the padded benches
+  const bh = c.bh ?? 0.2, cush = c.cush ?? 0x1e5aa8, half = wb + (wt - wb) * Math.min(1, bh / Math.max(0.01, drop)) - 0.05;
+  if (c.cross) for (const z of c.rows) { const w = Math.min(Math.max(...c.cols.map(Math.abs)) * 2 + 0.62, 2 * half); body.push(part(rbox(w, bh, 0.52, 0.06, 0, fl + bh / 2, z), cush, 0.35), part(box(w + 0.02, 0.03, 0.54, 0, fl + bh, z), 0xffffff, 0.3)); }
+  else for (const x of c.cols) { const a = Math.min(...c.rows) - 0.3, b = Math.max(...c.rows) + 0.3, w = Math.min(0.62, (half - Math.abs(x)) * 2 + 0.1); body.push(part(rbox(w, bh, b - a, 0.06, x, fl + bh / 2, (a + b) / 2), cush, 0.35), part(box(w + 0.02, 0.03, b - a + 0.02, x, fl + bh, (a + b) / 2), 0xffffff, 0.3)); }
+  const slots = []; for (const z of c.rows) for (const x of c.cols) slots.push(new THREE.Vector3(x, fl + bh, z));
+  return { fl, sh, wt, wb, z0, z1, slots, top };
+}
+// a walled tub on a flat deck (catamaran, hovercraft): floor at y, walls coam high, half width hw, from z1 (front) to z0
+function tub(body, y, hw, z1, z0, coam, c) {
+  const len = z0 - z1, zm = (z0 + z1) / 2, wall = c.wall ?? 0xf2f4f6;
+  for (const sd of [-1, 1]) body.push(part(rbox(0.12, coam, len, 0.04, sd * hw, y + coam / 2, zm), wall, 0.5), part(rbox(0.22, 0.1, len + 0.1, 0.045, sd * hw, y + coam + 0.02, zm), c.cap ?? 0xf6f6f6, 0.5));
+  for (const z of [z1, z0]) body.push(part(rbox(2 * hw + 0.12, coam, 0.12, 0.04, 0, y + coam / 2, z), wall, 0.5), part(rbox(2 * hw + 0.2, 0.1, 0.22, 0.045, 0, y + coam + 0.02, z), c.cap ?? 0xf6f6f6, 0.5));
+  const bh = c.bh ?? 0.2, w = Math.min(Math.max(...c.cols.map(Math.abs)) * 2 + 0.62, 2 * hw - 0.15);
+  for (const z of c.rows) body.push(part(rbox(w, bh, 0.52, 0.06, 0, y + bh / 2, z), c.cush ?? 0x1e5aa8, 0.35), part(box(w + 0.02, 0.03, 0.54, 0, y + bh, z), 0xffffff, 0.3));
+  const slots = []; for (const z of c.rows) for (const x of c.cols) slots.push(new THREE.Vector3(x, y + bh, z));
+  return { slots, top: y + coam };
+}
+const outboard = (body, x, sh, z, col, s = 1) => { body.push(part(rbox(0.44 * s, 0.68 * s, 0.52 * s, 0.13 * s, x, sh + 0.2 * s, z), 0x1a1a1e, 0.8), part(box(0.1 * s, 0.72 * s, 0.12 * s, x, sh - 0.36 * s, z + 0.08 * s), 0x2a2a2e, 0.5), part(box(0.46 * s, 0.08 * s, 0.54 * s, x, sh + 0.3 * s, z), col, 0.7), part(box(0.47 * s, 0.03 * s, 0.55 * s, x, sh + 0.37 * s, z), 0xffffff, 0.6)); };
+const bowRail = (body, h, L, y0 = 0.02) => { for (const sd of [-1, 1]) { const a = V(sd * h.widthAt(0.66) * 0.9, h.sheerAt(0.66) + y0, L / 2 - 0.66 * L), b = V(sd * h.widthAt(0.9) * 0.75, h.sheerAt(0.9) + y0, L / 2 - 0.9 * L); body.push(part(beam(a, V(a.x, a.y + 0.38, a.z), 0.035), 0xd0d6dc, 1), part(beam(V(a.x, a.y + 0.38, a.z), V(b.x, b.y + 0.38, b.z), 0.035), 0xd0d6dc, 1), part(beam(b, V(b.x, b.y + 0.38, b.z), 0.035), 0xd0d6dc, 1)); } };
+const navLights = (lamps, h, L) => { lamps.push(part(box(0.07, 0.07, 0.07, h.widthAt(0.85) + 0.04, h.sheerAt(0.85) + 0.05, L / 2 - 0.85 * L), 0x2aff4a), part(box(0.07, 0.07, 0.07, -h.widthAt(0.85) - 0.04, h.sheerAt(0.85) + 0.05, L / 2 - 0.85 * L), 0xff2a2a)); };
+const sphG = (r, x, y, z, sx = 1, sy = 1, sz = 1) => { const g = new THREE.SphereGeometry(r, 16, 12); g.scale(sx, sy, sz); g.translate(x, y, z); return g; };
 export const BOATS = {
-  rescue: { L: 6.0, W: 2.5, H: 1.0, dead: 0.3 }, speed: { L: 5.2, W: 2.0, H: 0.9 }, cigarette: { L: 6.6, W: 1.9, H: 0.8, dead: 0.45 }, airboat: { L: 4.6, W: 2.3, H: 0.6, dead: 0.05 }, jetski: { L: 3.0, W: 1.1, H: 0.7 }, catamaran: { L: 5.4, W: 2.6, H: 0.8 },
-  duck: { L: 4.2, W: 2.5, H: 0.95, dead: 0.08 }, rib: { L: 5.2, W: 2.3, H: 0.7, dead: 0.42 }, hover: { L: 4.8, W: 2.7, H: 0.55, dead: 0.04 }, pirate: { L: 6.2, W: 2.5, H: 1.2, dead: 0.22 }, dragon: { L: 7.4, W: 1.7, H: 0.7, dead: 0.3 },
+  rescue: { L: 6.0, W: 2.5, H: 1.0, dead: 0.3 }, speed: { L: 5.8, W: 2.1, H: 0.95 }, cigarette: { L: 6.8, W: 1.95, H: 0.85, dead: 0.45 }, airboat: { L: 5.0, W: 2.4, H: 0.62, dead: 0.05 }, jetski: { L: 3.2, W: 1.15, H: 0.7 }, catamaran: { L: 5.6, W: 2.8, H: 0.8 },
+  duck: { L: 4.6, W: 2.6, H: 1.0, dead: 0.08 }, rib: { L: 5.6, W: 2.4, H: 0.75, dead: 0.42 }, hover: { L: 5.0, W: 2.8, H: 0.55, dead: 0.04 }, pirate: { L: 6.4, W: 2.6, H: 1.2, dead: 0.22 }, dragon: { L: 7.4, W: 1.8, H: 0.72, dead: 0.3 },
 };
+// every boat returns its animal seats (V.slots, in the boat's own space), where the driver goes (V.driver) and how big the
+// animals are on board (V.petScale)
 export function makeBoat(type = 'speed', col = 0xe8302a, o = {}) {
   const paint = col; if (type === 'pirate') col = 0x7a4a26;
   if (type === 'pirate') o = { ...o, bottom: 0x5a3418, stripe: 0xd8a83a, deck: 0xb07a40 };
@@ -296,110 +348,148 @@ export function makeBoat(type = 'speed', col = 0xe8302a, o = {}) {
   if (type === 'dragon') o = { ...o, bottom: col, stripe: 0xffc21a, deck: 0xb07a40 };
   if (type === 'rib') o = { ...o, bottom: 0x3a3a40, stripe: 0x3a3a40, deck: 0x9aa0a8 };
   if (type === 'rescue') o = { ...o, bottom: 0x16263e, stripe: 0xffffff };
-  const B = BOATS[type] || BOATS.speed, body = [], lamps = [], deckC = o.deck ?? 0xf4f2ee, trim = o.trim ?? 0x1a1a1a;
-  if (type === 'catamaran') { for (const sd of [-1, 1]) { const h = hull(B.L, 0.8, B.H, { dead: 0.4 }); const hg = h.hull.clone(); hg.translate(sd * 0.95, 0, 0); body.push(part(hg, col, 0.7, true)); } body.push(part(rbox(2.4, 0.18, B.L * 0.7, 0.06, 0, B.H * 0.45, 0.4), deckC, 0.5)); body.push(part(rbox(1.6, 0.5, 1.4, 0.15, 0, B.H * 0.8, 0.6), col, 0.6)); }
-  else {
-    const h = hull(B.L, B.W, B.H, { dead: B.dead });
+  if (type === 'speed' || type === 'cigarette' || type === 'airboat') o = { ...o, bottom: o.bottom === 0xf4f6f8 ? 0x1a2a44 : o.bottom, stripe: 0xffffff };
+  const B = BOATS[type] || BOATS.speed, body = [], lamps = [], deckC = o.deck ?? 0xf4f2ee, trim = o.trim ?? 0x1a1a1a, extra = [];
+  let slots = [], driver = { z: 0.6, y: 0.4 }, petScale = 0.68, beacons = null, size = { x: B.W, y: B.H + 1, z: B.L };
+  const prop = new THREE.Group(); extra.push(prop);
+  if (type === 'catamaran') {
+    // twin hulls, a bridge deck between them with a trampoline at the bow, a walled seating tub, a console and a bimini top
+    const L = B.L; for (const sd of [-1, 1]) { const h = hull(L, 0.85, B.H, { dead: 0.4 }); const hg = h.hull.clone(); hg.translate(sd * 1.0, 0, 0); body.push(bands(part(hg, col, 0.7, true), 0xffffff, (x, y) => y > 0.12 && y < 0.2)); const dg = h.deck.clone(); dg.translate(sd * 1.0, 0.01, 0); body.push(part(dg, deckC, 0.35)); }
+    const dy = B.H * 0.45; body.push(part(rbox(2.7, 0.18, L * 0.62, 0.06, 0, dy, 0.7), deckC, 0.5), part(box(1.15, 0.02, 1.5, 0, dy + 0.02, -1.6), 0x2a2a30, 0.2));
+    const T = tub(body, dy + 0.09, 1.2, -0.75, 2.35, 0.5, { cols: [-0.62, 0, 0.62], rows: [0.75, 1.4, 2.0] }); slots = T.slots;
+    body.push(part(rbox(1.0, 0.7, 0.45, 0.08, 0, dy + 0.44, -0.45), 0xf6f6f6, 0.6), part(box(1.1, 0.4, 0.04, 0, dy + 0.98, -0.62, -0.45), 0x8ac8ec, 1));
+    for (const sd of [-1, 1]) for (const z of [-0.6, 0.35]) body.push(part(beam(V(sd * 1.15, T.top, z), V(sd * 1.0, dy + 1.95, z - 0.1), 0.04), 0xd0d6dc, 1));
+    body.push(part(rbox(2.2, 0.08, 1.25, 0.04, 0, dy + 1.98, -0.2), col, 0.5));
+    for (const x of [-1.0, 1.0]) outboard(body, x, dy - 0.1, L / 2 + 0.2, col, 0.85);
+    driver = { z: 0.05, y: dy + 0.09 };
+  } else if (type === 'hover') {
+    const h = hull(B.L, B.W, B.H, { dead: B.dead }), sh = h.sheerAt(0.5);
+    body.push(bands(part(h.hull, col, 0.7, true), 0xffffff, (x, y) => y > 0.05 && y < 0.12)); body.push(part(h.deck, 0x3a3a40, 0.3));
+    // a black rubber skirt all round, a walled passenger tub, a windscreen and console in front, a big ducted fan and rudders
+    const sk = new THREE.TorusGeometry(1, 0.32, 10, 30); sk.rotateX(PI / 2); sk.scale(B.W / 2 * 0.95, 1, B.L / 2 * 0.92); sk.translate(0, -0.08, 0); body.push(part(sk, 0x1a1a1e, 0.25, true));
+    const T = tub(body, sh, 1.1, -1.3, 1.35, 0.5, { cols: [-0.58, 0, 0.58], rows: [0.25, 0.95], wall: col }); slots = T.slots;
+    body.push(part(rbox(1.9, 0.55, 0.5, 0.1, 0, sh + 0.3, -1.05), col, 0.7), part(box(2.0, 0.45, 0.05, 0, sh + 0.75, -1.3, -0.45), 0x8ac8ec, 1));
+    const duct = new THREE.TorusGeometry(0.85, 0.12, 8, 28); duct.translate(0, sh + 1.0, B.L / 2 - 0.35); body.push(part(duct, 0xf4f4f4, 0.7));
+    body.push(part(box(0.1, 1.0, 0.1, -0.75, sh + 0.5, B.L / 2 - 0.35), 0xf4f4f4, 0.7), part(box(0.1, 1.0, 0.1, 0.75, sh + 0.5, B.L / 2 - 0.35), 0xf4f4f4, 0.7), part(cyl(0.18, 0.18, 0.3, 12, 0, sh + 1.0, B.L / 2 - 0.45, PI / 2), 0x2a2a2e, 0.6));
+    for (const x of [-0.35, 0.35]) body.push(part(box(0.05, 1.3, 0.45, x, sh + 1.0, B.L / 2 - 0.05), col, 0.6));
+    const pr = new THREE.Mesh(mergeGeometries([part(box(1.5, 0.14, 0.04, 0, 0, 0), 0x2a2a2e, 0.3), part(box(0.14, 1.5, 0.04, 0, 0, 0), 0x2a2a2e, 0.3)]), BODY); prop.add(pr); prop.position.set(0, sh + 1.0, B.L / 2 - 0.35);
+    driver = { z: -0.55, y: sh };
+  } else {
+    const h = hull(B.L, B.W, B.H, { dead: B.dead }), L = B.L, sh = h.sheerAt(0.5);
     const hg = h.hull, p = hg.attributes.position, cols = new Float32Array(p.count * 3), _a = new THREE.Color(col), _b = new THREE.Color(o.bottom ?? 0xf4f4f4), _s = new THREE.Color(o.stripe ?? 0x1a1a1a);
     for (let i = 0; i < p.count; i++) { const y = p.getY(i), k = y < -0.05 ? _b : (y < 0.08 ? _s : _a); cols.set([k.r, k.g, k.b], i * 3); }
     let g2 = hg.toNonIndexed(); const c2 = new THREE.Float32BufferAttribute(new Float32Array(g2.attributes.position.count * 3), 3);
     { const ip = hg.index.array; for (let i = 0; i < ip.length; i++) c2.setXYZ(i, cols[ip[i] * 3], cols[ip[i] * 3 + 1], cols[ip[i] * 3 + 2]); }
     g2.setAttribute('color', c2); g2.setAttribute('gloss', new THREE.Float32BufferAttribute(new Float32Array(g2.attributes.position.count).fill(0.7), 1)); body.push(g2);
-    if (type !== 'rescue') body.push(part(h.deck, deckC, 0.35));
-    const sh = h.sheerAt(0.5);
-    if (type === 'rescue') rescueBoat(body, lamps, h, B, col, sh, o);
-    if (type === 'speed' || type === 'cigarette') {
-      // windscreen, seats, dashboard, the outboard engine(s), rails
-      const wz = type === 'cigarette' ? -0.3 : -0.4, ww = h.widthAt(0.55) * 1.7;
-      body.push(part(box(ww, 0.38, 0.05, 0, sh + 0.2, wz, -0.55), 0x9ad0f0, 1)); body.push(part(box(ww * 0.95, 0.06, 0.4, 0, sh + 0.06, wz + 0.25), trim, 0.4));
-      body.push(part(rbox(B.W * 0.75, 0.3, 1.2, 0.1, 0, sh + 0.12, wz + 1.2), o.seat ?? 0xf8f0e0, 0.3)); body.push(part(rbox(B.W * 0.75, 0.45, 0.2, 0.08, 0, sh + 0.35, wz + 1.75), o.seat ?? 0xf8f0e0, 0.3));
-      const ne = type === 'cigarette' ? 2 : 1;
-      for (let i = 0; i < ne; i++) { const x = ne === 1 ? 0 : (i ? 0.35 : -0.35); body.push(part(rbox(0.42, 0.65, 0.5, 0.12, x, sh + 0.2, B.L / 2 + 0.22), 0x1a1a1e, 0.8)); body.push(part(box(0.1, 0.7, 0.12, x, sh - 0.35, B.L / 2 + 0.3), 0x2a2a2e, 0.5)); body.push(part(box(0.3, 0.05, 0.06, x, sh + 0.42, B.L / 2 + 0.22), col, 0.6)); }
-      for (const sd of [-1, 1]) body.push(part(beam(V(sd * h.widthAt(0.7) * 0.9, sh + 0.12, -B.L * 0.25), V(sd * h.widthAt(0.9) * 0.8, h.sheerAt(0.9) + 0.12, -B.L * 0.42), 0.03), 0xd8dde4, 1));
-      lamps.push(part(box(0.06, 0.06, 0.06, h.widthAt(0.8) * 0.9, h.sheerAt(0.8) + 0.03, -B.L * 0.3), 0x2aff4a)); lamps.push(part(box(0.06, 0.06, 0.06, -h.widthAt(0.8) * 0.9, h.sheerAt(0.8) + 0.03, -B.L * 0.3), 0xff2a2a));
+    const well = (c, dc = deckC) => { const S = seating(body, h, B, c); body.push(deckSlice(h, L, 0, c.t0, dc), deckSlice(h, L, c.t1, 1, dc)); slots = S.slots; return S; };
+    if (type === 'rescue') { const r = rescueBoat(body, lamps, h, B, col, sh, o); slots = r.slots; driver = r.driver; const x = rescueExtras(B, h); extra.push(...x.meshes); beacons = x.beacons; petScale = 0.72; }
+    if (type === 'speed') {
+      // a sporty bowrider: a wraparound windscreen and dashboard, a driver's bucket seat, the passenger well, one big outboard
+      const S = well({ t0: 0.05, t1: 0.56, drop: 0.36, coam: 0.12, cols: [-0.42, 0.42], rows: [1.05, 1.65, 2.25], cush: o.seat === 0xffffff ? 0xd8302a : (o.seat ?? 0xd8302a) });
+      body.push(part(rbox(2 * S.wt - 0.12, 0.55, 0.45, 0.1, 0, S.fl + 0.28, S.z1 + 0.25), 0xf6f6f6, 0.6), part(box(2 * S.wt - 0.2, 0.04, 0.3, 0, S.fl + 0.56, S.z1 + 0.32, -0.25), 0x1a1a1e, 0.6));
+      body.push(part(box(2 * S.wt - 0.04, 0.42, 0.04, 0, S.top + 0.22, S.z1 + 0.02, -0.5), 0x8ac8ec, 1)); for (const sd of [-1, 1]) body.push(part(box(0.04, 0.34, 0.5, sd * (S.wt - 0.02), S.top + 0.18, S.z1 + 0.22, 0, 0, sd * 0.25), 0x8ac8ec, 1));
+      const sw = new THREE.TorusGeometry(0.15, 0.025, 6, 16); sw.rotateX(-0.9); sw.translate(0, S.fl + 0.68, S.z1 + 0.55); body.push(part(sw, 0x1a1a1e, 0.6));
+      body.push(part(rbox(0.6, 0.18, 0.5, 0.06, 0, S.fl + 0.12, S.z1 + 0.95), 0x1a1a1e, 0.35));
+      outboard(body, 0, sh, L / 2 + 0.26, col, 1.15); bowRail(body, h, L); navLights(lamps, h, L);
+      driver = { z: S.z1 + 0.8, y: S.fl };
+    }
+    if (type === 'cigarette') {
+      // a long-nosed racer: racing stripes and hatches on the nose, a low windscreen, the rear cockpit, twin engines
+      const S = well({ t0: 0.04, t1: 0.44, drop: 0.3, coam: 0.14, cols: [-0.38, 0.38], rows: [1.75, 2.3, 2.85], cush: 0x1a1a1e, cap: 0xd8302a });
+      for (const x of [-0.18, 0.18]) body.push(part(box(0.12, 0.012, L * 0.5, x, h.sheerAt(0.75) + 0.02, -L * 0.2), x < 0 ? 0xffffff : 0xffc21a, 0.6));
+      body.push(part(rbox(0.9, 0.05, 0.7, 0.04, 0, h.sheerAt(0.62) + 0.02, -0.95), 0x2a2a2e, 0.6), part(rbox(0.6, 0.18, 1.0, 0.05, 0, sh + 0.1, S.z1 - 0.7), col, 0.7));
+      body.push(part(box(2 * S.wt - 0.1, 0.32, 0.04, 0, S.top + 0.18, S.z1 + 0.02, -0.6), 0x8ac8ec, 1), part(rbox(2 * S.wt - 0.14, 0.5, 0.35, 0.08, 0, S.fl + 0.25, S.z1 + 0.2), 0x1a1a1e, 0.6));
+      body.push(part(rbox(0.55, 0.18, 0.5, 0.06, 0, S.fl + 0.12, S.z1 + 0.85), 0x1a1a1e, 0.35));
+      for (const x of [-0.35, 0.35]) outboard(body, x, sh, L / 2 + 0.24, col, 1.05);
+      driver = { z: S.z1 + 0.7, y: S.fl };
     }
     if (type === 'airboat') {
-      body.push(part(rbox(1.2, 0.35, 1.0, 0.1, 0, sh + 0.18, 0.1), o.seat ?? 0x2a2a30, 0.3)); body.push(part(beam(V(0, sh, 0.6), V(0, sh + 1.8, 0.9), 0.08), 0x2a2a2e, 0.6));
-      body.push(part(box(0.06, 1.7, 0.06, -0.7, sh + 0.85, 1.1), 0x8a9098, 0.9), part(box(0.06, 1.7, 0.06, 0.7, sh + 0.85, 1.1), 0x8a9098, 0.9)); body.push(part(rbox(0.6, 0.45, 0.5, 0.1, 0, sh + 1.6, 0.85), 0x1a1a1e, 0.7));
-      const ring = new THREE.TorusGeometry(0.95, 0.04, 6, 24); ring.translate(0, sh + 1.6, 1.25); body.push(part(ring, 0xc0c6ce, 0.9)); body.push(part(box(0.08, 1.9, 0.04, 0, sh + 1.6, 1.25), 0xc0c6ce, 0.9), part(box(1.9, 0.08, 0.04, 0, sh + 1.6, 1.25), 0xc0c6ce, 0.9));
+      // a swamp airboat: a flat hull, the passengers in front in a walled tub, the driver's high chair, the caged fan at the back
+      const S = well({ t0: 0.4, t1: 0.8, drop: 0.2, coam: 0.3, cols: [-0.48, 0.48], rows: [-1.05, -0.45, 0.15], cush: 0x8a6a3a, liner: 0x6a7060, cap: 0x3a3a30 }, 0x8a8a7a);
+      for (const sd of [-1, 1]) body.push(part(beam(V(sd * 0.45, sh, 1.2), V(sd * 0.3, sh + 1.0, 1.05), 0.06), 0x2a2a2e, 0.6));
+      body.push(part(rbox(0.75, 0.15, 0.55, 0.05, 0, sh + 1.05, 1.05), 0x1a1a1e, 0.4), part(rbox(0.75, 0.55, 0.12, 0.05, 0, sh + 1.32, 1.32), 0x1a1a1e, 0.4));
+      for (const x of [-0.75, 0.75]) body.push(part(box(0.06, 1.75, 0.06, x, sh + 0.88, 1.8), 0x8a9098, 0.9));
+      body.push(part(rbox(0.6, 0.5, 0.6, 0.1, 0, sh + 1.55, 1.55), 0x1a1a1e, 0.7), part(rbox(0.62, 0.12, 0.62, 0.05, 0, sh + 1.82, 1.55), col, 0.7));
+      const ring = new THREE.TorusGeometry(1.0, 0.045, 6, 28); ring.translate(0, sh + 1.6, 1.95); body.push(part(ring, 0xc0c6ce, 0.9)); body.push(part(box(0.08, 2.0, 0.04, 0, sh + 1.6, 1.95), 0xc0c6ce, 0.9), part(box(2.0, 0.08, 0.04, 0, sh + 1.6, 1.95), 0xc0c6ce, 0.9));
+      for (const x of [-0.4, 0.4]) body.push(part(box(0.04, 0.9, 0.5, x, sh + 0.8, L / 2 + 0.05), col, 0.6));
+      const pr = new THREE.Mesh(mergeGeometries([part(box(1.9, 0.16, 0.04, 0, 0, 0), 0x3a2a1a, 0.3)]), BODY); prop.add(pr); prop.position.set(0, sh + 1.6, 1.88);
+      driver = { z: 1.1, y: sh + 1.0 };
     }
-    const sph = (r, x, y, z, sx = 1, sy = 1, sz = 1) => { const g = new THREE.SphereGeometry(r, 16, 12); g.scale(sx, sy, sz); g.translate(x, y, z); return g; };
     if (type === 'duck') {
-      // a giant rubber-duck pedal boat: a round body, the neck and head at the bow with an orange beak, a perky tail, wings
-      const L = B.L; body.push(part(sph(0.62, 0, sh + 1.25, -L * 0.36, 1, 1, 1.05), col, 0.75, true), part(cyl(0.42, 0.55, 1.0, 14, 0, sh + 0.55, -L * 0.33), col, 0.75, true));
-      body.push(part(sph(0.3, 0, sh + 1.12, -L * 0.36 - 0.62, 1.15, 0.45, 1.2), 0xff8a1a, 0.6, true));
-      for (const sd of [-1, 1]) { body.push(part(sph(0.15, sd * 0.36, sh + 1.42, -L * 0.36 - 0.42), 0xffffff, 0.9), part(sph(0.08, sd * 0.42, sh + 1.45, -L * 0.36 - 0.52), 0x111111, 0.9)); body.push(part(sph(0.5, sd * (B.W / 2 - 0.05), sh + 0.05, 0.2, 0.35, 0.55, 1.4), col, 0.7, true)); }
-      body.push(part(cyl(0.02, 0.45, 0.9, 10, 0, sh + 0.45, L * 0.45, -0.7), col, 0.75, true));
-      body.push(part(rbox(1.5, 0.3, 0.9, 0.1, 0, sh + 0.1, 0.35), o.seat ?? 0xffffff, 0.3), part(rbox(1.5, 0.5, 0.18, 0.08, 0, sh + 0.4, 0.85), o.seat ?? 0xffffff, 0.3));
-      // the sun canopy on four poles
-      for (const [x, z] of [[-0.7, -0.15], [0.7, -0.15], [-0.7, 1.0], [0.7, 1.0]]) body.push(part(cyl(0.03, 0.03, 1.4, 6, x, sh + 0.75, z), 0xf0f0f0, 0.8));
-      body.push(part(rbox(1.7, 0.08, 1.5, 0.04, 0, sh + 1.47, 0.42), o.stripe === 0xffffff ? 0x2ab8ff : (o.stripe ?? 0x2ab8ff), 0.4));
+      // a giant rubber-duck pedal boat: the neck and head at the bow, a perky tail, wings; the duck's body is the seating tub
+      const S = well({ t0: 0.1, t1: 0.6, drop: 0.38, coam: 0.1, cols: [-0.6, 0, 0.6], rows: [0.7, 1.4], cross: 1, cush: 0x2ab8ff, liner: 0xfff2c0, cap: col }, col);
+      body.push(part(sphG(0.62, 0, sh + 1.25, -L * 0.36, 1, 1, 1.05), col, 0.75, true), part(cyl(0.42, 0.55, 1.0, 14, 0, sh + 0.55, -L * 0.33), col, 0.75, true));
+      body.push(part(sphG(0.3, 0, sh + 1.12, -L * 0.36 - 0.62, 1.15, 0.45, 1.2), 0xff8a1a, 0.6, true));
+      for (const sd of [-1, 1]) { body.push(part(sphG(0.15, sd * 0.36, sh + 1.42, -L * 0.36 - 0.42), 0xffffff, 0.9), part(sphG(0.08, sd * 0.42, sh + 1.45, -L * 0.36 - 0.52), 0x111111, 0.9)); body.push(part(sphG(0.5, sd * (B.W / 2 + 0.02), sh - 0.05, 0.4, 0.3, 0.5, 1.5), col, 0.7, true)); }
+      body.push(part(cyl(0.02, 0.45, 0.9, 10, 0, sh + 0.45, L * 0.47, -0.7), col, 0.75, true));
+      body.push(part(rbox(1.2, 0.28, 0.45, 0.08, 0, S.fl + 0.14, S.z1 + 0.45), 0xffffff, 0.3));
+      for (const [x, z] of [[-0.7, S.z1 + 0.1], [0.7, S.z1 + 0.1], [-0.7, S.z1 + 0.75], [0.7, S.z1 + 0.75]]) body.push(part(cyl(0.03, 0.03, 1.4, 6, x, S.fl + 0.8, z), 0xf0f0f0, 0.8));
+      body.push(part(rbox(1.6, 0.08, 0.9, 0.04, 0, S.fl + 1.5, S.z1 + 0.42), 0x2ab8ff, 0.4));
+      driver = { z: S.z1 + 0.5, y: S.fl + 0.1 };
     }
     if (type === 'rib') {
-      // an orange rescue inflatable: fat tubes around the hull, a console with a windscreen, a light bar, an outboard
-      const L = B.L, W = B.W, y = sh + 0.05, pts = [[-W / 2 + 0.2, y, L / 2 - 0.05], [-W / 2 + 0.1, y, -L * 0.05], [-W * 0.3, y + 0.1, -L * 0.36], [0, y + 0.2, -L / 2 + 0.05], [W * 0.3, y + 0.1, -L * 0.36], [W / 2 - 0.1, y, -L * 0.05], [W / 2 - 0.2, y, L / 2 - 0.05]].map(([a, b, c]) => new THREE.Vector3(a, b, c));
-      body.push(part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.34, 10), 0xff6a1a, 0.55, true));
-      for (const sd of [-1, 1]) { body.push(part(sph(0.34, sd * (W / 2 - 0.2), y, L / 2 - 0.05), 0xff6a1a, 0.55)); body.push(part(box(0.04, 0.16, L * 0.55, sd * (W / 2 + 0.11), y + 0.02, 0.1), 0xffffff, 0.5)); }
-      body.push(part(rbox(0.9, 0.75, 0.8, 0.1, 0, sh + 0.4, -0.2), 0xf4f4f4, 0.5), part(box(0.9, 0.42, 0.04, 0, sh + 0.98, -0.55, -0.4), 0x9ad0f0, 1));
-      body.push(part(rbox(1.0, 0.32, 0.9, 0.08, 0, sh + 0.16, 0.9), 0x2a2a30, 0.3));
-      body.push(part(beam(V(-0.7, sh, 1.6), V(-0.7, sh + 1.5, 1.6), 0.06), 0xd0d4d8, 0.9), part(beam(V(0.7, sh, 1.6), V(0.7, sh + 1.5, 1.6), 0.06), 0xd0d4d8, 0.9), part(box(1.5, 0.08, 0.08, 0, sh + 1.5, 1.6), 0xd0d4d8, 0.9));
-      lamps.push(part(box(0.3, 0.14, 0.14, -0.35, sh + 1.6, 1.6), 0x2a6aff), part(box(0.3, 0.14, 0.14, 0.35, sh + 1.6, 1.6), 0xff2a2a));
-      body.push(part(rbox(0.45, 0.7, 0.5, 0.12, 0, sh + 0.2, L / 2 + 0.2), 0x1a1a1e, 0.8));
-      // a lifebuoy hung on the console
-      const lb = new THREE.TorusGeometry(0.28, 0.08, 8, 18); lb.translate(0, sh + 0.45, 0.22); body.push(part(lb, 0xff3a2a, 0.5));
-    }
-    if (type === 'hover') {
-      // a hovercraft: a black rubber skirt all round, a cabin with windows, a big ducted fan and two rudders at the back
-      const sk = new THREE.TorusGeometry(1, 0.32, 10, 30); sk.rotateX(PI / 2); sk.scale(B.W / 2 * 0.95, 1, B.L / 2 * 0.92); sk.translate(0, -0.08, 0); body.push(part(sk, 0x1a1a1e, 0.25, true));
-      body.push(part(rbox(1.7, 0.8, 1.8, 0.2, 0, sh + 0.4, -0.5), col, 0.7), part(box(1.6, 0.4, 0.05, 0, sh + 0.6, -1.42, -0.5), 0x9ad0f0, 1));
-      for (const sd of [-1, 1]) body.push(part(box(0.04, 0.32, 1.1, sd * 0.86, sh + 0.55, -0.45), 0x9ad0f0, 1));
-      body.push(part(rbox(1.5, 0.3, 0.8, 0.1, 0, sh + 0.12, 0.65), o.seat ?? 0x2a2a30, 0.3));
-      const duct = new THREE.TorusGeometry(0.85, 0.12, 8, 28); duct.translate(0, sh + 1.0, B.L / 2 - 0.35); body.push(part(duct, 0xf4f4f4, 0.7));
-      body.push(part(box(0.1, 1.0, 0.1, -0.75, sh + 0.5, B.L / 2 - 0.35), 0xf4f4f4, 0.7), part(box(0.1, 1.0, 0.1, 0.75, sh + 0.5, B.L / 2 - 0.35), 0xf4f4f4, 0.7));
-      for (const x of [-0.35, 0.35]) body.push(part(box(0.05, 1.3, 0.45, x, sh + 1.0, B.L / 2 - 0.05), col, 0.6));
+      // an orange rescue inflatable: fat tubes all round, a centre console with a windscreen and a radar arch, an outboard
+      const S = well({ t0: 0.06, t1: 0.58, drop: 0.28, coam: 0, cols: [-0.42, 0.42], rows: [1.1, 1.7, 2.3], cush: 0x2a2a30, liner: 0x8a9098, cap: 0x5a5a60 }, 0x8a9098);
+      const W = B.W, y = sh + 0.05, pts = [[-W / 2 + 0.2, y, L / 2 - 0.05], [-W / 2 + 0.1, y, -L * 0.05], [-W * 0.3, y + 0.1, -L * 0.36], [0, y + 0.2, -L / 2 + 0.05], [W * 0.3, y + 0.1, -L * 0.36], [W / 2 - 0.1, y, -L * 0.05], [W / 2 - 0.2, y, L / 2 - 0.05]].map(([a, b, c]) => new THREE.Vector3(a, b, c));
+      body.push(bands(part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.34, 12), 0xff6a1a, 0.55, true), 0xffffff, (x, yy, z) => Math.abs(yy - y) < 0.06 && Math.abs(x) > 0.5));
+      for (const sd of [-1, 1]) body.push(part(sphG(0.34, sd * (W / 2 - 0.2), y, L / 2 - 0.05), 0xff6a1a, 0.55));
+      body.push(part(rbox(0.85, 0.8, 0.6, 0.1, 0, S.fl + 0.4, S.z1 + 0.35), 0xf4f4f4, 0.5), part(box(0.9, 0.42, 0.04, 0, S.fl + 0.98, S.z1 + 0.06, -0.4), 0x9ad0f0, 1));
+      const sw = new THREE.TorusGeometry(0.15, 0.025, 6, 16); sw.rotateX(-0.9); sw.translate(0, S.fl + 0.88, S.z1 + 0.68); body.push(part(sw, 0x1a1a1e, 0.6));
+      for (const sd of [-1, 1]) body.push(part(beam(V(sd * 0.8, sh + 0.25, S.z1 + 1.0), V(sd * 0.6, sh + 1.6, S.z1 + 0.9), 0.06), 0xd0d4d8, 0.9)); body.push(part(box(1.3, 0.08, 0.08, 0, sh + 1.62, S.z1 + 0.9), 0xd0d4d8, 0.9));
+      lamps.push(part(box(0.3, 0.14, 0.14, -0.3, sh + 1.72, S.z1 + 0.9), 0x2a6aff), part(box(0.3, 0.14, 0.14, 0.3, sh + 1.72, S.z1 + 0.9), 0xff2a2a));
+      const lb = new THREE.TorusGeometry(0.22, 0.07, 8, 18); lb.rotateY(PI / 2); lb.translate(0.46, S.fl + 0.45, S.z1 + 0.35); body.push(bands(part(lb, 0xff3a2a, 0.5), 0xffffff, (x, yy, z) => Math.abs(Math.atan2(yy - S.fl - 0.45, z - S.z1 - 0.35)) % (PI / 2) < 0.35));
+      outboard(body, 0, sh, L / 2 + 0.22, col);
+      driver = { z: S.z1 + 0.85, y: S.fl };
     }
     if (type === 'pirate') {
-      // a little pirate ship: wooden planks, a mast with a big sail and a skull flag, a raised stern castle, two cannons
-      const L = B.L, wood = 0x6a4022;
-      for (let i = 0; i < 4; i++) body.push(part(box(B.W * 0.86, 0.02, 0.06, 0, sh + 0.01, -1.6 + i * 1.0), 0x4a2a14, 0.2));
-      body.push(part(cyl(0.11, 0.13, 4.6, 10, 0, sh + 2.3, -0.4), wood, 0.3), part(box(2.6, 0.1, 0.1, 0, sh + 3.6, -0.4), wood, 0.3), part(box(2.0, 0.1, 0.1, 0, sh + 1.4, -0.4), wood, 0.3));
-      const sail = new THREE.PlaneGeometry(2.4, 2.1, 8, 6), sp = sail.attributes.position; for (let i = 0; i < sp.count; i++) { const x = sp.getX(i), y = sp.getY(i); sp.setZ(i, -0.35 * (1 - (x / 1.2) ** 2) * (1 - (y / 1.05) ** 2 * 0.4)); } sail.translate(0, sh + 2.5, -0.3); body.push(part(sail, o.stripe === 0xffffff ? 0xf4ead0 : 0xf4ead0, 0.2));
-      body.push(part(box(2.3, 0.35, 0.02, 0, sh + 2.9, -0.62), paint, 0.3));   // a painted band across the sail
-      body.push(part(cyl(0.32, 0.28, 0.35, 10, 0, sh + 4.0, -0.4), wood, 0.3));
-      body.push(part(box(0.75, 0.48, 0.02, 0.38, sh + 4.5, -0.4), 0x111111, 0.2), part(sph(0.1, 0.38, sh + 4.53, -0.38), 0xffffff, 0.3));
-      body.push(part(rbox(B.W * 0.9, 0.7, 1.5, 0.08, 0, sh + 0.35, L * 0.36), wood, 0.3), part(box(B.W * 0.92, 0.12, 1.55, 0, sh + 0.74, L * 0.36), 0xd8a83a, 0.6));
-      for (const sd of [-1, 1]) { body.push(part(box(0.08, 0.35, L * 0.6, sd * (h.widthAt(0.5) - 0.02), sh + 0.17, -0.3), wood, 0.3)); body.push(part(cyl(0.12, 0.15, 0.8, 10, sd * (h.widthAt(0.5) + 0.25), sh + 0.15, -0.6, 0, PI / 2), 0x1a1a1a, 0.6)); }
+      // a little pirate ship: a wooden deck, a mast with a big sail and a skull flag forward, the passenger well amidships
+      // behind wooden bulwarks, cannons, the raised stern castle with the ship's wheel and a lantern
+      const wood = 0x6a4022, S = well({ t0: 0.3, t1: 0.66, drop: 0.34, coam: 0.1, cols: [-0.5, 0.5], rows: [-0.55, 0.05, 0.65], cush: 0x9a1a2a, liner: 0x8a5a2a, cap: 0xd8a83a, coamC: 0x6a4022 }, o.deck);
+      const mz = -1.6;
+      body.push(part(cyl(0.11, 0.13, 4.6, 10, 0, sh + 2.3, mz), wood, 0.3), part(box(2.6, 0.1, 0.1, 0, sh + 3.6, mz), wood, 0.3), part(box(2.0, 0.1, 0.1, 0, sh + 1.4, mz), wood, 0.3));
+      const sail = new THREE.PlaneGeometry(2.4, 2.1, 8, 6), sp = sail.attributes.position; for (let i = 0; i < sp.count; i++) { const x = sp.getX(i), y = sp.getY(i); sp.setZ(i, -0.35 * (1 - (x / 1.2) ** 2) * (1 - (y / 1.05) ** 2 * 0.4)); } sail.translate(0, sh + 2.5, mz + 0.1); body.push(part(sail, 0xf4ead0, 0.2));
+      body.push(part(box(2.3, 0.35, 0.02, 0, sh + 2.9, mz - 0.22), paint, 0.3), part(cyl(0.32, 0.28, 0.35, 10, 0, sh + 4.0, mz), wood, 0.3));
+      body.push(part(box(0.75, 0.48, 0.02, 0.38, sh + 4.5, mz), 0x111111, 0.2), part(sphG(0.1, 0.38, sh + 4.53, mz + 0.02), 0xffffff, 0.3));
+      body.push(part(rbox(B.W * 0.9, 0.42, 1.4, 0.08, 0, sh + 0.21, L * 0.38), wood, 0.3), part(box(B.W * 0.92, 0.1, 1.45, 0, sh + 0.45, L * 0.38), 0xd8a83a, 0.6));
+      for (const sd of [-1, 1]) { body.push(part(box(0.1, 0.4, L * 0.55, sd * (h.widthAt(0.5) - 0.03), sh + 0.2, -0.5), wood, 0.3)); for (const z of [-2.0, -0.2]) body.push(part(cyl(0.12, 0.15, 0.8, 10, sd * (h.widthAt(0.5) + 0.25), sh + 0.2, z, 0, PI / 2), 0x1a1a1a, 0.6)); }
       body.push(part(beam(V(0, h.sheerAt(1), -L / 2), V(0, h.sheerAt(1) + 0.6, -L / 2 - 1.4), 0.1), wood, 0.3));
-      body.push(part(cyl(0.45, 0.45, 0.08, 14, 0, sh + 1.15, L * 0.27, PI / 2), 0x8a5a2a, 0.3));   // the ship's wheel
+      body.push(part(cyl(0.4, 0.4, 0.08, 14, 0, sh + 0.95, L * 0.3, PI / 2), 0x8a5a2a, 0.3), part(box(0.1, 0.9, 0.1, 0, sh + 0.45, L * 0.3), 0x6a4022, 0.3));
       lamps.push(part(box(0.18, 0.25, 0.18, 0, sh + 1.0, L / 2 - 0.05), 0xffc23a));
+      driver = { z: L * 0.4, y: sh + 0.5 }; petScale = 0.7;
     }
     if (type === 'dragon') {
-      // a dragon boat: a long thin hull, a dragon head with horns and an open mouth at the bow, a curled tail, scales and a drum
-      const L = B.L, gold = 0xffc21a;
+      // a dragon boat: a long thin hull, the dragon head with horns at the bow, a curled tail, a drum, two rows of paddlers'
+      // benches in a long well, gold scales along the gunwale
+      const gold = 0xffc21a, S = well({ t0: 0.14, t1: 0.7, drop: 0.26, coam: 0.1, cols: [-0.36, 0.36], rows: [-0.9, -0.1, 0.7, 1.5, 2.3], cush: 0xc8202a, liner: 0xb07a40, cap: gold, coamC: col }, o.deck);
       body.push(part(beam(V(0, h.sheerAt(1) - 0.1, -L / 2 + 0.2), V(0, h.sheerAt(1) + 1.0, -L / 2 - 0.4), 0.42, 0.5), col, 0.6));
       body.push(part(rbox(0.6, 0.5, 0.9, 0.12, 0, h.sheerAt(1) + 1.2, -L / 2 - 0.7), col, 0.6), part(box(0.5, 0.12, 0.7, 0, h.sheerAt(1) + 0.9, -L / 2 - 0.75, 0.25), gold, 0.6));
-      for (const sd of [-1, 1]) { body.push(part(cyl(0.01, 0.08, 0.6, 6, sd * 0.2, h.sheerAt(1) + 1.6, -L / 2 - 0.45, -0.6), gold, 0.7)); body.push(part(sph(0.09, sd * 0.28, h.sheerAt(1) + 1.32, -L / 2 - 0.95), 0xffffff, 0.9), part(sph(0.05, sd * 0.31, h.sheerAt(1) + 1.33, -L / 2 - 1.0), 0x111111, 0.9)); }
-      for (let i = 0; i < 7; i++) body.push(part(cyl(0.01, 0.14, 0.3, 4, 0, sh + 0.14, -L * 0.3 + i * 0.75), gold, 0.7));
+      for (const sd of [-1, 1]) { body.push(part(cyl(0.01, 0.08, 0.6, 6, sd * 0.2, h.sheerAt(1) + 1.6, -L / 2 - 0.45, -0.6), gold, 0.7)); body.push(part(sphG(0.09, sd * 0.28, h.sheerAt(1) + 1.32, -L / 2 - 0.95), 0xffffff, 0.9), part(sphG(0.05, sd * 0.31, h.sheerAt(1) + 1.33, -L / 2 - 1.0), 0x111111, 0.9)); for (let i = 0; i < 9; i++) body.push(part(cyl(0.01, 0.1, 0.22, 4, sd * (S.wt - 0.07), S.top + 0.14, S.z1 + 0.2 + i * (S.z0 - S.z1 - 0.4) / 8), gold, 0.7)); }
       body.push(part(beam(V(0, sh, L / 2 - 0.2), V(0, sh + 0.9, L / 2 + 0.3), 0.2, 0.25), col, 0.6), part(cyl(0.01, 0.25, 0.5, 6, 0, sh + 1.0, L / 2 + 0.25, -0.8), gold, 0.7));
       for (const sd of [-1, 1]) body.push(part(box(0.03, 0.12, L * 0.8, sd * (h.widthAt(0.5) + 0.01), sh - 0.04, 0), gold, 0.7));
-      body.push(part(cyl(0.35, 0.35, 0.4, 14, 0, sh + 0.2, -L * 0.25), 0xc8202a, 0.5), part(cyl(0.36, 0.36, 0.04, 14, 0, sh + 0.41, -L * 0.25), 0xf4ead0, 0.3));
-      for (let i = 0; i < 3; i++) body.push(part(box(B.W * 0.8, 0.08, 0.3, 0, sh + 0.12, -0.6 + i * 1.1), 0x6a4022, 0.3));
+      body.push(part(cyl(0.35, 0.35, 0.4, 14, 0, h.sheerAt(0.8) + 0.2, L / 2 - 0.8 * L), 0xc8202a, 0.5), part(cyl(0.36, 0.36, 0.04, 14, 0, h.sheerAt(0.8) + 0.41, L / 2 - 0.8 * L), 0xf4ead0, 0.3));
+      driver = { z: L / 2 - 0.55, y: sh }; petScale = 0.64;
     }
-    if (type === 'jetski') { body.push(part(rbox(0.5, 0.3, 1.3, 0.12, 0, sh + 0.12, 0.3), o.seat ?? 0x1a1a1e, 0.4)); body.push(part(rbox(0.9, 0.35, 0.7, 0.15, 0, sh + 0.12, -0.55), col, 0.7)); body.push(part(box(0.75, 0.04, 0.04, 0, sh + 0.42, -0.6), 0x1a1a1e, 0.5)); }
+    if (type === 'jetski') {
+      // a jet ski towing an orange inflatable rescue raft: the animals ride in the raft, inside its fat tubes
+      body.push(deckSlice(h, L, 0, 1, deckC)); body.push(part(rbox(0.5, 0.3, 1.3, 0.12, 0, sh + 0.12, 0.3), o.seat ?? 0x1a1a1e, 0.4)); body.push(part(rbox(0.9, 0.35, 0.7, 0.15, 0, sh + 0.12, -0.55), col, 0.7)); body.push(part(box(0.75, 0.04, 0.04, 0, sh + 0.42, -0.6), 0x1a1a1e, 0.5));
+      const rz = 4.5, ax = 0.95, az = 1.4, rp = []; for (let i = 0; i < 40; i++) { const a = i / 40 * PI * 2, c = Math.cos(a), s = Math.sin(a); rp.push(new THREE.Vector3(Math.sign(c) * Math.abs(c) ** 0.45 * ax, 0.22, rz + Math.sign(s) * Math.abs(s) ** 0.45 * az)); }
+      body.push(bands(part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rp, true), 80, 0.27, 10, true), 0xff6a1a, 0.55, true), col, (x, y, z) => Math.abs((z - rz + 10) % 0.9 - 0.45) < 0.08));
+      body.push(part(rbox(1.75, 0.08, 2.6, 0.04, 0, 0.0, rz), 0x2a2a30, 0.3));
+      for (const z of [-0.75, 0, 0.75]) body.push(part(rbox(1.25, 0.14, 0.48, 0.05, 0, 0.1, rz + z), 0x1e5aa8, 0.35));
+      body.push(part(beam(V(0, sh + 0.05, L / 2), V(0, 0.32, rz - az - 0.15), 0.035), 0xffd23a, 0.4));
+      slots = []; for (const z of [-0.75, 0, 0.75]) for (const x of [-0.42, 0.42]) slots.push(new THREE.Vector3(x, 0.17, rz + z));
+      driver = { z: 0.25, y: sh - 0.02 }; petScale = 0.66; size = { x: B.W, y: B.H + 1, z: 7.6 };
+    }
   }
-  const prop = new THREE.Group(); if (type === 'hover') { const pr = new THREE.Mesh(mergeGeometries([part(box(1.5, 0.14, 0.04, 0, 0, 0), 0x2a2a2e, 0.3), part(box(0.14, 1.5, 0.04, 0, 0, 0), 0x2a2a2e, 0.3)]), BODY); prop.add(pr); prop.position.set(0, BOATS.hover.H * 0.45 + 1.0, BOATS.hover.L / 2 - 0.35); }
-  if (type === 'airboat') { const pr = new THREE.Mesh(mergeGeometries([part(box(1.8, 0.16, 0.04, 0, 0, 0), 0x3a2a1a, 0.3)]), BODY); prop.add(pr); prop.position.set(0, (BOATS.airboat.H * 0.45 + 0.25) + 1.35, 1.2); }
-  const extra = [prop]; let beacons = null;
-  if (type === 'rescue') { const r = rescueExtras(B, hull(B.L, B.W, B.H, { dead: B.dead })); extra.push(...r.meshes); beacons = r.beacons; }
-  const V2 = assemble(body, lamps, [], 0.3, 0.2, 'black', { ...o, mat: BOATM, extra }, { x: B.W, y: B.H + 1, z: B.L }); V2.beacons = beacons; V2.prop = type === 'airboat' || type === 'hover' ? prop : null; V2.deckY = hull(B.L, B.W, B.H, { dead: B.dead }).sheerAt(0.5); return V2;
+  const V2 = assemble(body, lamps, [], 0.3, 0.2, 'black', { ...o, mat: BOATM, extra }, size);
+  V2.beacons = beacons; V2.prop = type === 'airboat' || type === 'hover' ? prop : null; V2.deckY = type === 'catamaran' ? B.H * 0.45 + 0.09 : hull(B.L, B.W, B.H, { dead: B.dead }).sheerAt(0.5);
+  V2.slots = slots; V2.driver = driver; V2.petScale = petScale; return V2;
 }
 
 // ---------------- the hero rescue boat ----------------
-// a lifeboat-style rescue boat: an orange fender tube all round, a foredeck with a hatch and a bow rail, a centre console
-// under a T-top roof with a light bar and a searchlight, and an open passenger well sunk half a metre below the gunwale,
-// with two padded benches where the rescued animals sit (they are inside the boat, only their heads and shoulders show
-// above the side), twin outboards at the stern
-function bands(g, c2, f) { const p = g.attributes.position, c = g.attributes.color, k = new THREE.Color(c2); for (let i = 0; i < p.count; i++) if (f(p.getX(i), p.getY(i), p.getZ(i))) c.setXYZ(i, k.r, k.g, k.b); return g; }
+// a lifeboat-style rescue boat: a fender tube all round, a foredeck with a hatch and a bow rail, a centre console under a
+// T-top roof with a light bar and a searchlight, and an open passenger well sunk below the gunwale with two padded benches
+// where the rescued animals sit, twin outboards at the stern
 export const RESCUE_WELL = { tw: 0.65, drop: 0.4 };
 function rescueBoat(body, lamps, h, B, col, sh, o) {
   const L = B.L, fl = sh - RESCUE_WELL.drop, tw = RESCUE_WELL.tw, zw = L / 2 - tw * L, zs = L / 2 - 0.12, wt = h.widthAt(0.3) * 0.97, wb = wt * 0.64;
@@ -439,6 +529,8 @@ function rescueBoat(body, lamps, h, B, col, sh, o) {
   for (const x of [-0.42, 0.42]) { body.push(part(rbox(0.44, 0.68, 0.52, 0.13, x, sh + 0.2, L / 2 + 0.24), 0x1a1a1e, 0.8), part(box(0.1, 0.72, 0.12, x, sh - 0.36, L / 2 + 0.32), 0x2a2a2e, 0.5), part(box(0.46, 0.08, 0.54, x, sh + 0.3, L / 2 + 0.24), col, 0.7)); }
   // nav lights
   lamps.push(part(box(0.07, 0.07, 0.07, h.widthAt(0.85) + 0.05, h.sheerAt(0.85) + 0.06, L / 2 - 0.85 * L), 0x2aff4a), part(box(0.07, 0.07, 0.07, -h.widthAt(0.85) - 0.05, h.sheerAt(0.85) + 0.06, L / 2 - 0.85 * L), 0xff2a2a));
+  const slots = []; for (const z of [1.0, 1.75, 2.5]) for (const x of [-0.5, 0.5]) slots.push(new THREE.Vector3(x, fl + 0.2, z));
+  return { slots, driver: { z: 0.2, y: fl } };
 }
 const rescueDecal = canvasTex(512, 64, (c, w, h) => { c.clearRect(0, 0, w, h); c.font = 'bold 50px Fredoka, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 8; c.strokeStyle = '#0a2a4a'; c.strokeText('ANIMAL RESCUE', w / 2 + 24, h / 2 + 2); c.fillStyle = '#ffffff'; c.fillText('ANIMAL RESCUE', w / 2 + 24, h / 2 + 2); c.fillStyle = '#ffffff'; c.strokeStyle = '#0a2a4a'; c.lineWidth = 4; const px = 34, py = 34; for (const [dx, dy, r] of [[0, 6, 13], [-14, -9, 6], [-5, -16, 6], [6, -16, 6], [15, -9, 6]]) { c.beginPath(); c.arc(px + dx, py + dy, r, 0, 7); c.stroke(); c.fill(); } });
 function rescueExtras(B, h) {

@@ -12,7 +12,7 @@ import { renderer, scene, cam, hemi, sun, rim, E, $, Q, PI, clamp, damp, rnd, pi
 import { setKits, kit } from '../common/track.js';
 import { buildCourse, WORLDS, HW, wave } from '../common/course.js';
 import { makeBoat } from '../common/cars.js';
-import { makeAnimal, makeRaft, RAFT_TOP, rockMesh, logMesh, barrelMesh, icebergMesh, floeMesh, crocMesh, dolphinMesh, whaleMesh, sharkMesh, fishMesh, gullMesh, ferryMesh, chestMesh, hoopMesh, geyserMesh, animalHome, pierDeck } from '../common/sea.js';
+import { makeAnimal, makeRaft, RAFT_TOP, rockMesh, logMesh, barrelMesh, icebergMesh, floeMesh, crocMesh, dolphinMesh, whaleMesh, sharkMesh, fishMesh, gullMesh, ferryMesh, chestMesh, hoopMesh, geyserMesh, animalHome, pierDeck, rampMesh, animalIsland, hippoMesh } from '../common/sea.js';
 import { loadPeople, Actor, EXPR } from '../common/people.js';
 import { drawFace } from '../common/portrait.js';
 import { Audio } from '../common/audio.js';
@@ -41,20 +41,19 @@ const RIVALS = [
   { name: 'Professor Pappu', boat: 'hover', col: 0xa05ad8, helmet: 0xa05ad8, suit: 0x6a3aa8, skin: 0xa86b3c, fem: 0, skill: 0.91, f0: 140, lines: ['Physics says I win!', 'Calculated!', 'Buoyancy is my friend!'], hurt: ['Not in my formula!', 'Hmm, error!'] },
 ];
 const BOSS = { name: 'Mr. Moneybags', boat: 'pirate', col: 0xffc21a, helmet: 0xffc21a, suit: 0x1a1a1a, skin: 0xd8a070, fem: 0, skill: 1.03, f0: 110, boss: 1, lines: ['Money makes me FAST!', 'Out of my way, peasants!', 'Ha ha ha!'], hurt: ['My golden boat!', 'I will buy this lake!'] };
-// seats: how many animals it carries in SPLASH RESCUE; sz/sy: where the first animal sits (the rest sit behind, dz
-// apart); well: the animals sit on benches inside a sunken passenger well (the others get little seat pods)
+// seats: how many animals it carries in SPLASH RESCUE (every boat has a seating well: cars.js makeBoat gives the seats)
 const BOATS = [
-  { id: 'rescue', name: 'Hero Rescue Boat', price: 0, sp: 1.01, turn: 1.05, seats: 6, sz: 1.0, sy: -0.2, x: 0.5, dz: 0.75, well: 1 },
-  { id: 'speed', name: 'Sunny Speedboat', price: 0, sp: 1, turn: 1, seats: 5, sz: -1.75, sy: 0 },
-  { id: 'duck', name: 'Quacky Duck Boat', price: 300, sp: 0.97, turn: 1.15, seats: 5, sz: -0.2, sy: 1.5, x: 0.45 },
-  { id: 'jetski', name: 'Zippy Jet Ski', price: 450, sp: 1.03, turn: 1.25, seats: 3, sz: -0.95, sy: 0.25, x: 0.25 },
-  { id: 'rib', name: 'Rescue Rover', price: 700, sp: 1.02, turn: 1.1, seats: 7, sz: -1.75, sy: 0 },
-  { id: 'catamaran', name: 'Twin Wave Cat', price: 900, sp: 1.05, turn: 1.05, seats: 7, sz: -1.7, sy: 0, x: 0.75 },
-  { id: 'hover', name: 'Hover Hopper', price: 1200, sp: 1.06, turn: 1.2, seats: 6, sz: -1.15, sy: 0.85, x: 0.5 },
-  { id: 'airboat', name: 'Swamp Fan Boat', price: 1500, sp: 1.07, turn: 1.1, seats: 5, sz: -1.6, sy: 0 },
-  { id: 'pirate', name: 'Jolly Pirate Ship', price: 2000, sp: 1.0, turn: 0.92, seats: 9, sz: -2.3, sy: 0, x: 0.6 },
-  { id: 'dragon', name: 'Dragon Dasher', price: 2400, sp: 1.1, turn: 0.96, seats: 7, sz: -2.4, sy: 0, x: 0.3, one: 1 },
-  { id: 'cigarette', name: 'Rocket Racer', price: 2600, sp: 1.11, turn: 0.95, seats: 4, sz: -2.4, sy: 0, x: 0.35 }];
+  { id: 'rescue', name: 'Hero Rescue Boat', price: 0, sp: 1.01, turn: 1.05, seats: 6 },
+  { id: 'speed', name: 'Sunny Speedboat', price: 0, sp: 1, turn: 1, seats: 6 },
+  { id: 'duck', name: 'Quacky Duck Boat', price: 300, sp: 0.97, turn: 1.15, seats: 6 },
+  { id: 'jetski', name: 'Zippy Jet Ski + Raft', price: 450, sp: 1.03, turn: 1.25, seats: 6 },
+  { id: 'rib', name: 'Rescue Rover', price: 700, sp: 1.02, turn: 1.1, seats: 6 },
+  { id: 'catamaran', name: 'Twin Wave Cat', price: 900, sp: 1.05, turn: 1.05, seats: 9 },
+  { id: 'hover', name: 'Hover Hopper', price: 1200, sp: 1.06, turn: 1.2, seats: 6 },
+  { id: 'airboat', name: 'Swamp Fan Boat', price: 1500, sp: 1.07, turn: 1.1, seats: 6 },
+  { id: 'pirate', name: 'Jolly Pirate Ship', price: 2000, sp: 1.0, turn: 0.92, seats: 6 },
+  { id: 'dragon', name: 'Dragon Dasher', price: 2400, sp: 1.1, turn: 0.96, seats: 10 },
+  { id: 'cigarette', name: 'Rocket Racer', price: 2600, sp: 1.11, turn: 0.95, seats: 6 }];
 const COLORS = [0xe8302a, 0x2a8ad8, 0x3fcf6e, 0xffc21a, 0xe84a9a, 0x1a1a1a, 0xffffff, 0xa05ad8, 0xff7a1a, 0x1ad8c8];
 const ord = n => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
 
@@ -64,8 +63,8 @@ const SPECIAL = { lagoon: ['dolphins', 'dolphins', 'rocks'], jungle: ['croc', 'c
 const RESCUE_ORDER = ['lagoon', 'jungle', 'arctic', 'canyon', 'ghats', 'harbour', 'storm', 'volcano'];
 // which animals are stranded where, and what they float on
 const PETS = { lagoon: ['turtle', 'duckling', 'puppy'], jungle: ['monkey', 'puppy', 'kitten'], arctic: ['penguin', 'cub', 'penguin'], canyon: ['bunny', 'kitten', 'puppy'], ghats: ['kitten', 'puppy', 'monkey'], harbour: ['kitten', 'puppy', 'duckling'], storm: ['penguin', 'puppy', 'duckling'], volcano: ['bunny', 'monkey', 'kitten'] };
-const RAFT = { lagoon: 'ring', jungle: 'log', arctic: 'floe', canyon: 'crate', ghats: 'crate', harbour: 'tyre', storm: 'crate', volcano: 'crate' };
-const FUNS = { lagoon: ['duckpad', 'whale'], jungle: ['duckpad'], arctic: ['whale'], canyon: ['duckpad'], ghats: ['duckpad'], harbour: ['duckpad'], storm: ['whale'], volcano: ['duckpad'] };
+const RAFT = { lagoon: 'ring', jungle: 'bamboo', arctic: 'sos', canyon: 'crate', ghats: 'crate', harbour: 'tyre', storm: 'sos', volcano: 'crate' };   // never a log or ice floe: those are dangers
+const FUNS = { lagoon: ['duckpad', 'whale'], jungle: ['duckpad', 'duckpad'], arctic: ['whale'], canyon: ['duckpad'], ghats: ['duckpad'], harbour: ['duckpad'], storm: ['whale'], volcano: ['duckpad'] };
 function makeLevel(n, mode = 'race') {
   let s = n * 7919 + 13 + (mode === 'rescue' ? 5003 : 0); const R = () => ((s = (s * 16807) % 2147483647) / 2147483647), r = (a, b) => a + R() * (b - a), pk = a => a[Math.floor(R() * a.length)];
   const rescue = mode === 'rescue', world = (rescue ? RESCUE_ORDER : ORDER)[(n - 1) % ORDER.length], W = WORLDS[world], d = Math.min(1, (n - 1) / 20), boss = !rescue && n % 4 === 0;
@@ -100,8 +99,8 @@ function makeRacer(spec, isMe) {
   const root = new THREE.Group(); scene.add(root);
   const V = makeBoat(spec.boat, spec.col, { seat: spec.boss ? 0x1a1a1a : 0xffffff, deck: spec.boss ? 0xffd23f : spec.col, bottom: 0xf4f6f8, stripe: 0xffffff }); root.add(V.obj);
   const drv = new Actor(P[spec.fem ? 'racerF' : 'racerM'], { tint: spec.suit, skin: spec.skin, hair: spec.helmet, expr: EXPR.happy }); drv.scale.setScalar(0.92); root.add(drv); drv.play('drive');
-  const SEAT = { rescue: [0.2, -0.4], speed: [0.62, -0.05], cigarette: [0.75, -0.08], catamaran: [0.6, 0.15], airboat: [0.1, 0.0], jetski: [0.25, -0.02], duck: [0.4, 0.0], rib: [0.9, 0.0], hover: [0.65, 0.0], pirate: [2.3, 0.75], dragon: [1.0, -0.05] }[spec.boat] || [0.6, 0];
-  drv.position.set(0, V.deckY + SEAT[1], SEAT[0]);
+  const D = V.driver || { z: 0.6, y: V.deckY };
+  drv.position.set(0, D.y, D.z);
   const face = document.createElement('canvas'); face.width = face.height = 64;
   const R = { spec, isMe, root, V, drv, x: 0, z: 0, y: 0, vy: 0, speed: 0, air: false, nitro: 0, stun: 0, spin: 0, trick: null, trickT: 0, roll: 0, flipA: 0, lane: 0, done: false, place: 0, face, expr: 'happy', exprT: 0, talkT: rnd(3, 8), item: null, itemT: rnd(4, 9), shield: 0, wake: makeWake(isMe) };
   return R;
@@ -146,7 +145,7 @@ function startLevel(n, playNow, mode = G.mode) {
   const field = lv.rescue ? [] : [...RIVALS.slice(0, 4), lv.boss ? BOSS : RIVALS[4]];
   const meSpec = { name: 'YOU', boat: PF.boat, col: PF.color, helmet: PF.helmet, suit: PF.hero ? 0xd83a8a : 0x2a2a30, skin: 0xb97a52, fem: PF.hero ? 1 : 0, skill: 1, f0: PF.hero ? 250 : 150, lines: [], hurt: [] };
   field.forEach((s, i) => { const R = makeRacer(s, false); R.x = [-9, -3, 3, 9, 0][i]; R.z = -10 - (i === 4 ? 9 : 0); R.lane = R.x; G.racers.push(R); });
-  G.me = makeRacer(meSpec, true); G.me.x = 0; G.me.z = 2; G.racers.push(G.me); if (lv.rescue) seatPods();
+  G.me = makeRacer(meSpec, true); G.me.x = 0; G.me.z = 2; G.racers.push(G.me);
   // start and finish: floating arches with flags
   G.gates = [-4, -lv.L].map(z => { const g = arch(z === -4 ? 'START' : lv.rescue ? 'ANIMAL ISLAND' : 'FINISH'); g.position.set(0, G.course.level(z), z); scene.add(g); return g; });
   for (const e of lv.ev) spawn(e);
@@ -241,12 +240,13 @@ function makeDock(o, y0) {
 }
 function island(z) {
   const g = new THREE.Group(), y = G.course.level(z);
-  for (const sd of [-1, 1]) { mesh(new THREE.CylinderGeometry(9, 11, 2.4, 16), flat(0xf2dca0), sd * (HW + 6), y - 0.4, -12, g); mesh(new THREE.CylinderGeometry(7, 8.5, 0.6, 16), flat(0x5ac83a), sd * (HW + 6), y + 1.0, -12, g); for (let i = 0; i < 5; i++) mesh(new THREE.ConeGeometry(0.5, 1.2, 3), flat(pick([0xff4a6a, 0xffd23f, 0x3fcf6e, 0x2a8ad8])), sd * (HW + 2 + i * 2), y + 2.4, -6, g).rotation.x = PI; }
+  for (const sd of [-1, 1]) { const isl = animalIsland(sd); isl.position.set(sd * (HW + 8), y - 0.4, -12); g.add(isl); for (let i = 0; i < 5; i++) mesh(new THREE.ConeGeometry(0.5, 1.2, 3), flat(pick([0xff4a6a, 0xffd23f, 0x3fcf6e, 0x2a8ad8])), sd * (HW + 2 + i * 2), y + 2.4, -6, g).rotation.x = PI; }
   g.position.z = z - y * 0; g.traverse(q => { q.frustumCulled = false; }); scene.add(g); return g;
 }
 function whale() { const g = new THREE.Group(), w = whaleMesh(); w.position.y = -0.1; g.add(w); return g; }
 // ---------------- things on the water ----------------
 const FLAME = new THREE.MeshBasicMaterial({ color: 0xffb21a });
+const LAVA_G = new THREE.IcosahedronGeometry(1, 1), LAVA_M = new THREE.MeshBasicMaterial({ color: 0xff6a1a }); { const p = LAVA_G.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const k = 0.5 + 0.5 * Math.sin(p.getX(i) * 5) * Math.sin(p.getY(i) * 4 + p.getZ(i) * 3); c.set(k > 0.6 ? [0.25, 0.08, 0.04] : [1, 0.55 + k * 0.3, 0.2], i * 3); } LAVA_G.setAttribute('color', new THREE.BufferAttribute(c, 3)); LAVA_M.vertexColors = true; LAVA_M.color.set(0xffffff); }
 const coinG = new THREE.CylinderGeometry(0.45, 0.45, 0.1, 16); coinG.rotateX(PI / 2);
 const coinIM = new THREE.InstancedMesh(coinG, new THREE.MeshStandardMaterial({ color: 0xffc21a, emissive: 0x8a5a00, roughness: 0.3 }), 160); coinIM.frustumCulled = false; coinIM.count = 0; scene.add(coinIM);
 const coinAt = (x, y, z, g) => { const o = new THREE.Object3D(); o.position.set(x, y, z); g.add(o); return o; };
@@ -265,16 +265,16 @@ function spawn(e) {
   else if (e.t === 'pet') { const raft = makeRaft(e.swim ? 'buoy' : G.lv.raft), a = makeAnimal(e.pet); a.position.y = RAFT_TOP[e.swim ? 'buoy' : G.lv.raft]; a.rotation.y = PI; raft.add(a); raft.position.set(e.x, y0, 0); g.add(raft); const tg = e.star ? makeTag('⭐ ' + ANI[e.pet].ico + ' HELP!', '#ffb21a', '#fff', 2.9, '#6a3a00') : makeTag(ANI[e.pet].ico + ' HELP!', '#1a8aff', '#fff', 2.6, '#062a52'); tg.position.set(0, 3.4, 0); raft.add(tg); const r = waterRing(3.2, e.star ? RING_GOLD : RING_BLUE); r.position.set(e.x, y0 + 0.3, 0); g.add(r); const bm = new THREE.Mesh(beamG, e.star ? BEAM_GOLD : BEAM_BLUE); bm.position.set(e.x, y0, 0); g.add(bm); const sk = stalk(e.star ? 0xffc21a : 0x3ab8ff, 2.5); sk.position.y = 0.6; raft.add(sk); Object.assign(o, { raft, ani: a, tag: tg, ring: r, beam: bm, stalk: sk, kind: e.pet, star: e.star, st: e.swim ? 'swim' : 'wait' }); }
   else if (e.t === 'dock') g.add(makeDock(o, y0));
   else if (e.t === 'whale') { const w = whale(); o.x = clamp(e.x, -9, 9); w.position.set(o.x, y0, 0); g.add(w); o.w = w; const r = waterRing(2.6, RING_GREEN); r.position.set(o.x, y0 + 0.4, -1.6); g.add(r); const tg = makeTag('🐋 WHALE JUMP!', '#18b84a', '#fff', 3.4, '#063a12'); tg.position.set(o.x, y0 + 5, -1.6); g.add(tg); o.tag = tg; o.next = 0; }
-  else if (e.t === 'duckpad') { const d = duckModel(); d.scale.setScalar(3.4); o.x = clamp(e.x, -11, 11); d.position.set(o.x, y0 + 0.4, 0); g.add(d); o.d = d; const r = waterRing(3.4, RING_GREEN); r.position.set(o.x, y0 + 0.35, 0); g.add(r); const tg = makeTag('🦆 BOING!', '#18b84a', '#fff', 2.8, '#063a12'); tg.position.set(o.x, y0 + 5.6, 0); g.add(tg); o.tag = tg; }
+  else if (e.t === 'duckpad') { const hip = G.lv.world === 'jungle', d = hip ? new THREE.Group().add(hippoMesh()) : duckModel(); o.ds = hip ? 0.85 : 3.4; o.hip = hip; d.scale.setScalar(o.ds); o.x = clamp(e.x, -11, 11); d.position.set(o.x, y0 + 0.4, 0); g.add(d); o.d = d; const r = waterRing(3.4, RING_GREEN); r.position.set(o.x, y0 + 0.35, 0); g.add(r); const tg = makeTag(hip ? '🦛 HIPPO BOING!' : '🦆 BOING!', '#18b84a', '#fff', 3, '#063a12'); tg.position.set(o.x, y0 + 5.6, 0); g.add(tg); o.tag = tg; }
   else if (e.t === 'buoys') { o.items = []; for (let i = 0; i < 6; i++) { const b = buoy(i % 2); b.position.set((i % 2 ? 1 : -1) * 5 + e.x * 0.3, y0, -i * 7); g.add(b); o.items.push(b); } }
-  else if (e.t === 'ramp') { const r = new THREE.Group(), w = 7; const top = mesh(new THREE.BoxGeometry(w, 0.3, 7), flat(0x2ab8ff, { emissive: 0x0a3a5a }), 0, 0.9, 0, r); top.rotation.x = 0.28; for (let i = 0; i < 5; i++) mesh(new THREE.BoxGeometry(w + 0.05, 0.06, 0.35), flat(0xffffff), 0, 0.2 + i * 0.4, 3 - i * 1.4, r).rotation.x = 0.28; for (const s of [-1, 1]) mesh(new THREE.CylinderGeometry(0.6, 0.6, 7.2, 10), flat(0xff6a3a), s * (w / 2 + 0.3), 0.6, 0, r).rotation.x = PI / 2 + 0.28; r.position.set(e.x, y0, 0); g.add(oneMesh(r)); o.w = w; o.items = []; for (let i = 0; i < 9; i++) o.items.push(coinAt(e.x, y0 + 5 + Math.sin(i / 8 * PI) * 5, -7 - i * 3.2, g)); const hoop = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.3, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffb21a })); hoop.position.set(e.x, y0 + 9, -20); g.add(hoop); o.hoop = hoop; }
+  else if (e.t === 'ramp') { const w = 7, r = rampMesh(G.lv.world); r.position.set(e.x, y0, 0); g.add(r); o.w = w; o.items = []; for (let i = 0; i < 9; i++) o.items.push(coinAt(e.x, y0 + 5 + Math.sin(i / 8 * PI) * 5, -7 - i * 3.2, g)); const hoop = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.3, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffb21a })); hoop.position.set(e.x, y0 + 9, -20); g.add(hoop); o.hoop = hoop; }
   else if (e.t === 'whirl') { const m = new THREE.Mesh(new THREE.CircleGeometry(9, 32), new THREE.MeshBasicMaterial({ map: whirlTex, transparent: true, depthWrite: false })); m.rotation.x = -PI / 2; m.position.set(e.x * 0.6, y0 + 0.3, 0); g.add(m); o.disc = m; o.x = e.x * 0.6; }
   else if (e.t === 'rocks') { o.items = []; for (let i = 0; i < e.n + 1; i++) { const r = rockMesh(rnd(1.2, 2.2), G.lv.world); r.position.set(rnd(-HW + 3, HW - 3), y0 + 0.15, -i * 7 + rnd(-2, 2)); r.rotation.y = rnd(0, 6); g.add(r); o.items.push(r); } }
   else if (e.t === 'dolphins') { o.dol = []; for (let i = 0; i < 3; i++) { const d = dolphin(); d.userData.ph = i * 0.7; g.add(d); o.dol.push(d); } o.side = e.side; o.go = false; o.ph = 0; }
   else if (e.t === 'croc') { o.items = []; for (let i = 0; i < 2; i++) { const c = croc(); c.position.set(e.x + (i ? 6 : -6) * (i ? 1 : 0.5), y0 + 0.1, -i * 8); g.add(c); o.items.push(c); } }
   else if (e.t === 'logs') { o.items = []; for (let i = 0; i < 3; i++) { const l = logMesh(7, 0.55); l.position.set(rnd(-HW + 4, HW - 4), y0 + 0.2, -i * 9); l.rotation.y = rnd(-0.4, 0.4); l.userData.vx = rnd(-1.2, 1.2); g.add(l); o.items.push(l); } }
-  else if (e.t === 'iceberg') { o.items = []; const b = new THREE.Group(); b.add(icebergMesh()); for (let i = 0; i < 3; i++) { const p = penguin(); p.position.set(-1.2 + i * 1.2, 3.45 - Math.abs(i - 1) * 0.15, 1.2); b.add(p); } b.position.set(e.x, y0, 0); g.add(b); o.items.push(b); o.big = 3.6; }
-  else if (e.t === 'floe') { o.items = []; for (let i = 0; i < 3; i++) { const f = floeMesh(rnd(1.5, 2.5)); f.position.set(rnd(-HW + 3, HW - 3), y0 + 0.1, -i * 8); const p = penguin(); p.position.y = 0.28; f.add(p); g.add(f); o.items.push(f); } }
+  else if (e.t === 'iceberg') { o.items = []; const b = new THREE.Group(); b.add(icebergMesh()); b.position.set(e.x, y0, 0); g.add(b); o.items.push(b); o.big = 3.6; }
+  else if (e.t === 'floe') { o.items = []; for (let i = 0; i < 3; i++) { const f = floeMesh(rnd(1.5, 2.5)); f.position.set(rnd(-HW + 3, HW - 3), y0 + 0.1, -i * 8); g.add(f); o.items.push(f); } }
   else if (e.t === 'ferry' || e.t === 'barrels') {
     if (e.t === 'ferry') { const kind = G.lv.world === 'ghats' ? 'riverboat' : 'ferry', fm = ferryMesh(kind, !!G.lv.W.night), ff = new THREE.Group(); ff.add(fm); ff.position.set(-e.side * (HW + 12), y0, 0); g.add(ff); o.f = ff; o.fm = fm; o.items = [ff]; o.vx = e.side * (kind === 'riverboat' ? 3.8 : 4.5); fm.rotation.y = o.vx > 0 ? -PI / 2 : PI / 2; o.wide = fm.userData.L / 2 + 0.6; }
     else { o.items = []; for (let i = 0; i < 5; i++) { const b = barrelMesh(G.lv.world === 'harbour' ? pick(['red', 'blue', 'yellow', 'wood']) : 'wood'); b.position.set(rnd(-HW + 3, HW - 3), y0 + 0.3, -i * 5); g.add(b); o.items.push(b); } }
@@ -283,7 +283,7 @@ function spawn(e) {
   else if (e.t === 'chest') { const c = chestMesh(); o.x = clamp(e.x, -12, 12); c.position.set(o.x, y0, 0); c.rotation.y = rnd(-0.4, 0.4); g.add(c); o.c = c; const r = waterRing(2.4, RING_GREEN); r.position.set(o.x, y0 + 0.3, 0); g.add(r); o.cring = r; const tg = makeTag('💰 TREASURE!', '#18b84a', '#fff', 3, '#063a12'); tg.position.set(o.x, y0 + 3.6, 0); g.add(tg); o.tag = tg; o.stalk = stalk(0x3aff6a, 1.6); o.stalk.position.set(o.x, y0 + 1.5, 0); g.add(o.stalk); }
   else if (e.t === 'rings') { o.hoops = []; const x0 = clamp(e.x, -8, 8); for (let i = 0; i < 3; i++) { const h = hoopMesh(); h.position.set(clamp(x0 + (i % 2 ? 5 : -5) * (e.side || 1), -HW + 4, HW - 4), y0, -i * 11); g.add(h); o.hoops.push({ h, pass: 0 }); } const tg = makeTag('⭕ SLALOM!', '#18b84a', '#fff', 3, '#063a12'); tg.position.set(o.hoops[0].h.position.x, y0 + 5.6, 0); g.add(tg); o.tag = tg; o.got = 0; }
   else if (e.t === 'lava') { o.zone = true; o.drops = []; o.next = 0; }
-  else if (e.t === 'cannon') { const sh = new THREE.Group(); mesh(new THREE.BoxGeometry(5, 2.5, 14), flat(0x5a3a1a), 0, 1.2, 0, sh); mesh(new THREE.CylinderGeometry(0.15, 0.15, 10, 5), flat(0x3a2a1a), 0, 6, 0, sh); mesh(new THREE.BoxGeometry(0.1, 4, 6), flat(0xf0e8d0), 0, 7, 0, sh); mesh(new THREE.BoxGeometry(0.1, 1.2, 1.6), flat(0x1a1a1a), 0, 10, 0, sh); sh.position.set(e.side * (HW + 7), y0, 0); g.add(sh); o.next = 0; }
+  else if (e.t === 'cannon') { const sh = new THREE.Group(), pb = makeBoat('pirate', 0x2a1a1a, { seat: 0x1a1a1a, deck: 0x6a4a2a, bottom: 0x3a2414, stripe: 0x8a6a2a }); pb.obj.scale.setScalar(2.3); pb.obj.rotation.y = -e.side * 0.35; sh.add(pb.obj); sh.position.set(e.side * (HW + 7), y0, 0); g.add(sh); o.next = 0; }
   else if (e.t === 'ball') { o.items = []; for (let i = 0; i < 3; i++) { const b = mesh(new THREE.SphereGeometry(1, 12, 10), flat(pick([0xff4a6a, 0xffd23f, 0x2ab8ff])), rnd(-HW + 3, HW - 3), y0 + 0.8, -i * 8, g); o.items.push(b); } o.soft = 1; }
   if (hazard(o) && o.t !== 'duck') markDanger(o, y0);
   if (o.t === 'ramp' || o.t === 'boost') { const tg = makeTag(o.t === 'ramp' ? '⬆ JUMP!' : '⏩ BOOST', '#18b84a', '#fff', 2.6, '#063a12'); tg.position.set(e.x, y0 + 4, o.t === 'ramp' ? 2 : 0); g.add(tg); o.tag = tg; }
@@ -473,10 +473,10 @@ function racerBumps() {
 }
 // ---------------- SPLASH RESCUE: animals jump aboard, ride along, and go home at the docks ----------------
 const myBoat = () => BOATS.find(q => q.id === PF.boat) || BOATS[0];
-function slot(i) { const B = myBoat(); return new THREE.Vector3((i % 2 ? 1 : -1) * (B.x ?? 0.45), G.me.V.deckY + B.sy, B.sz + Math.floor(i / 2) * (B.dz || 0.62)); }
+function slot(i) { const s = G.me.V.slots[i] || G.me.V.slots[G.me.V.slots.length - 1]; return s.clone(); }
 // boats without a passenger well get a little padded seat pod for every animal, so they sit IN something
-const POD = (() => { const g = new THREE.Group(), m1 = new THREE.MeshStandardMaterial({ color: 0x1e5aa8, roughness: 0.4, side: THREE.DoubleSide }); mesh(new THREE.CylinderGeometry(0.36, 0.31, 0.34, 18, 1, true), m1, 0, 0.17, 0, g); const r = mesh(new THREE.TorusGeometry(0.36, 0.045, 8, 22), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }), 0, 0.34, 0, g); r.rotation.x = PI / 2; mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.06, 18), new THREE.MeshStandardMaterial({ color: 0x8ad0ff, roughness: 0.6 }), 0, 0.03, 0, g); return g; })();
-function seatPods() { const B = myBoat(); if (B.well) return; for (let i = 0; i < B.seats; i++) { const p = POD.clone(); p.position.copy(slot(i)); p.position.y -= 0.02; p.traverse(q => { q.frustumCulled = false; }); G.me.root.add(p); } }
+
+
 function petVoice(k, d = 0) { const v = ANI[k].snd; if (v === 'woof' || v === 'squawk') sfx(v, d); else sfx('talk', d, { w: v, f0: 420, fk: 1.25 }); }
 function cheerPets() { G.aboard.forEach((A, i) => { A.cheer = 1.4; if (i < 2) petVoice(A.kind, i * 0.12); }); }
 function power(k) {
@@ -497,7 +497,7 @@ function rescueTick(dt) {
     }
     if (o.t === 'dock') {
       const dz = me.z - o.z;
-      if (!o.warned && dz < 160 && dz > 60 && G.aboard.length) { o.warned = true; showHint(`🏠 ANIMAL HOME ahead on the ${o.side < 0 ? 'LEFT' : 'RIGHT'}: drive into the GREEN zone!`); }
+      if (!o.warned && dz < 90 && dz > 40 && G.aboard.length) { o.warned = true; showHint(`🏠 ANIMAL HOME ahead on the ${o.side < 0 ? 'LEFT' : 'RIGHT'}: drive into the GREEN zone!`); }
       if (Math.abs(dz) < 9 && Math.abs(me.x - o.zx) < 6.5 && G.aboard.length) deliver(o);
     }
   }
@@ -509,7 +509,7 @@ function grabPet(o) {
   if (o.stalk) o.stalk.visible = false;
   const i = G.aboard.length, A = { ani: a, kind: o.kind, cheer: 0, star: o.star }; G.aboard.push(A);
   // they sit inside the boat, turned to face you (a little outwards), wearing a life jacket
-  G.flyers.push({ m: a, from, t: 0, dur: 0.55, to: () => G.me.root.localToWorld(slot(i)), done: () => { G.me.root.add(a); a.position.copy(slot(i)); a.rotation.set(0, PI + (i % 2 ? 0.35 : -0.35), 0); a.scale.setScalar(0.72); if (a.userData.vest) a.userData.vest.visible = true; } });
+  G.flyers.push({ m: a, from, t: 0, dur: 0.55, to: () => G.me.root.localToWorld(slot(i)), done: () => { G.me.root.add(a); a.position.copy(slot(i)); a.rotation.set(0, PI + (i % 2 ? 0.35 : -0.35), 0); a.scale.setScalar(G.me.V.petScale || 0.7); if (a.userData.vest) a.userData.vest.visible = true; } });
   petVoice(o.kind); sfx('pop'); vib(20); G.coins += G.pow.x2 > 0 ? 4 : 2;
   popText(ANI[o.kind].ico + ' ON BOARD! ' + G.aboard.length + '/' + myBoat().seats, _p.set(G.me.x, 3.6, G.me.z - 2), '#8ad8ff', 28, 0.9);
   if (o.star) { const n = 25 * (G.pow.x2 > 0 ? 2 : 1); G.coins += n; banner('⭐ STAR RESCUE!', '+' + n + ' 🪙', 1.4); sfx('fanfare', 0.1); puff(_p.set(G.me.x, G.me.y + 2, G.me.z), 20, 0xffd23a, { star: true, add: true, cols: [0xffd23a, 0xffffff], speed: 5, life: 1, size: 0.4 }); }
@@ -571,13 +571,13 @@ function updateObjs(dt) {
   let nC = 0, nB = 0; const me = G.me;
   for (const o of G.objs) {
     const dz = o.z - me.z; o.obj.visible = dz < 40 && dz > -240; if (!o.obj.visible) continue;
-    if (o.tag && o.t !== 'pet') o.tag.visible = dz < -4 && dz > -95 && !o.taken;
+    if (o.tag && o.t !== 'pet') o.tag.visible = dz < -4 && dz > -75 && !o.taken;
     if (o.rings) for (const [m, it] of o.rings) { m.visible = it.visible !== false; if (m.visible) m.position.set(it.position.x, G.course.surface(it.position.x, o.z + it.position.z, G.t).h + 0.15, it.position.z); }
     if (o.badges) o.items.forEach((b, i) => o.badges[i].position.copy(b.position));
-    if (o.t === 'pet' && (o.st === 'wait' || o.st === 'swim')) { const r = o.raft, S = G.course.surface(r.position.x, o.z, G.t), u = o.ani.userData; r.position.y = S.h + 0.05; r.rotation.z = S.dx * 0.7; u.s.position.y = Math.abs(Math.sin(G.t * 5 + u.ph)) * 0.3; if (u.arm) u.arm.rotation.z = -2.5 + Math.sin(G.t * 12 + u.ph) * 0.55; o.ring.position.y = S.h + 0.3; o.tag.visible = dz < 2 && dz > -95; o.ring.scale.setScalar(3.2 + Math.sin(G.t * 5) * 0.25); if (o.st === 'swim') r.position.x += Math.sin(G.t * 1.3 + o.z) * dt * 0.6; }
+    if (o.t === 'pet' && (o.st === 'wait' || o.st === 'swim')) { const r = o.raft, S = G.course.surface(r.position.x, o.z, G.t), u = o.ani.userData; r.position.y = S.h + 0.05; r.rotation.z = S.dx * 0.7; u.s.position.y = Math.abs(Math.sin(G.t * 5 + u.ph)) * 0.3; if (u.arm) u.arm.rotation.z = -2.5 + Math.sin(G.t * 12 + u.ph) * 0.55; o.ring.position.y = S.h + 0.3; o.tag.visible = dz < 2 && dz > -85; if (r.userData.flag) r.userData.flag.rotation.y = Math.sin(G.t * 5 + o.z) * 0.35; o.ring.scale.setScalar(3.2 + Math.sin(G.t * 5) * 0.25); if (o.st === 'swim') r.position.x += Math.sin(G.t * 1.3 + o.z) * dt * 0.6; }
     if (o.t === 'dock') { if (o.kid) o.kid.update(dt); o.home.forEach((a, i) => { const u = a.userData; u.s.position.y = Math.abs(Math.sin(G.t * 7 + u.ph)) * 0.35; if (u.arm) u.arm.rotation.z = -2.6 + Math.sin(G.t * 12 + i) * 0.5; }); }
     if (o.t === 'whale') { o.w.position.y = G.course.level(o.z) + Math.sin(G.t * 1.2 + o.z) * 0.15; o.spout = Math.max(0, (o.spout || 0) - dt); o.next -= dt; if ((o.next <= 0 || o.spout > 0) && dz > -90) { o.next = rnd(1.2, 2.2); for (let i = 0; i < (o.spout > 0 ? 3 : 8); i++) puff(_p.set(o.x + rnd(-0.3, 0.3), G.course.level(o.z) + 1, o.z - 1.6), 1, 0xf0fbff, { size: rnd(0.5, 0.9), speed: 0, life: 1.1, grav: 9, vel: _q.set(rnd(-1, 1), rnd(9, 13), rnd(-1, 1)) }); } }
-    if (o.t === 'duckpad') { o.squash = Math.max(0, (o.squash || 0) - dt * 2.5); const S = G.course.surface(o.x, o.z, G.t); o.d.position.y = S.h + 0.4; o.d.scale.set(3.4 * (1 + o.squash * 0.3), 3.4 * (1 - o.squash * 0.35), 3.4 * (1 + o.squash * 0.3)); o.d.rotation.z = S.dx * 0.6; o.d.rotation.y = Math.sin(G.t * 0.8 + o.z) * 0.4; }
+    if (o.t === 'duckpad') { o.squash = Math.max(0, (o.squash || 0) - dt * 2.5); const S = G.course.surface(o.x, o.z, G.t); o.d.position.y = S.h + (o.hip ? -0.45 + Math.sin(G.t * 1.5 + o.z) * 0.15 : 0.4); o.d.scale.set(o.ds * (1 + o.squash * 0.3), o.ds * (1 - o.squash * 0.35), o.ds * (1 + o.squash * 0.3)); o.d.rotation.z = S.dx * 0.6; o.d.rotation.y = Math.sin(G.t * 0.8 + o.z) * 0.4; }
     if (o.items && (o.t === 'coins' || o.t === 'ramp' || o.t === 'diyas')) for (const c of o.items) if (c.visible && nC < 160) { _cq.setFromAxisAngle(_Y, G.t * 4 + c.position.x); coinIM.setMatrixAt(nC++, _cm.compose(_cp.set(c.position.x, c.position.y + Math.sin(G.t * 3 + c.position.z) * 0.15, o.z + c.position.z), _cq, _cs)); }
     if (o.t === 'boost') for (const m of o.items) m.material.map.offset.y = -G.t * 1.5;
     if (o.t === 'items' || o.t === 'power') o.items.forEach((b, i) => { b.position.y = G.course.level(o.z) + (o.t === 'power' ? 1.7 : 1.3) + Math.sin(G.t * 3 + i) * 0.25; if (b.visible && nB < 40) { _cq.setFromAxisAngle(_Y, G.t * 2 + i); _bs.setScalar(1 + Math.sin(G.t * 6 + i) * 0.08); bubIM.setMatrixAt(nB++, _cm.compose(_cp.set(b.position.x, b.position.y, o.z), _cq, _bs)); } if (o.badges) o.badges[i].position.copy(b.position); });
@@ -591,12 +591,16 @@ function updateObjs(dt) {
     if (o.items && ['buoys', 'barrels', 'logs', 'floe', 'ball', 'croc', 'duck'].includes(o.t)) for (const b of o.items) { const S = G.course.surface(b.position.x, o.z + b.position.z, G.t); b.position.y = S.h + (o.t === 'ball' ? 0.8 : o.t === 'duck' ? 0.25 : 0.05); if (o.t !== 'croc' && o.t !== 'duck') b.rotation.z = S.dx * 0.8; if (o.t === 'logs') { b.position.x += b.userData.vx * dt; if (Math.abs(b.position.x) > HW - 3) b.userData.vx *= -1; } if (o.t === 'croc') { b.userData.jaw.rotation.x = Math.max(0, Math.sin(G.t * 2.5 + b.position.x)) * 0.5; b.position.x += Math.sin(G.t * 0.7 + o.z) * dt * 1.5; } }
     if (o.t === 'ferry') { o.f.position.x += o.vx * dt * (G.state === 'race' ? 1 : 0.3); if (Math.abs(o.f.position.x) > HW + 14) { o.vx = Math.sign(o.f.position.x) * -Math.abs(o.vx); o.fm.rotation.y = o.vx > 0 ? -PI / 2 : PI / 2; } { const S = G.course.surface(o.f.position.x, o.z, G.t); o.f.position.y = S.h; o.f.rotation.z = S.dx * 0.25; o.f.rotation.x = S.dz * 0.2; } if (dz > -70 && Math.random() < dt * 14) puff(_p.set(o.f.position.x + Math.sign(o.vx) * o.wide, o.f.position.y + 0.3, o.z + rnd(-1.5, 1.5)), 1, 0xf0fbff, { size: rnd(0.5, 0.9), speed: 1.5, life: 0.6, grav: 6 }); if (dz > -60 && dz < -20 && !o.honked) { o.honked = true; sfx('horn', 0, 3); } }
     if (o.t === 'dolphins') { if (dz > -70) o.go = true; if (o.go) { o.ph += dt; o.dol.forEach((d, i) => { const t = (o.ph * 0.55 + d.userData.ph) % 2.2, k = t / 1.6; d.visible = k < 1; if (k < 1) { const x = -o.side * 16 + o.side * 32 * ((o.ph * 0.12 + i * 0.15) % 1), y = G.course.level(o.z) + Math.sin(k * PI) * 4.5 - 0.6; d.position.set(x, y, -i * 2); d.rotation.set(-Math.cos(k * PI) * 0.9, o.side > 0 ? -PI / 2 : PI / 2, 0, 'YXZ'); if (k > 0.97 && Math.abs(dz) < 60) splash(_p.set(x, G.course.level(o.z), o.z - i * 2), 0.6); } }); } }
-    if (o.t === 'lava' && Math.abs(dz) < 70 && G.state === 'race') { o.next -= dt; if (o.next <= 0) { o.next = rnd(0.6, 1.2); const x = clamp(me.x + rnd(-8, 8), -HW + 2, HW - 2), z = me.z - rnd(25, 45); const m = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ color: 0xff5a1a })); m.position.set(x, G.course.level(z) + 30, z); m.frustumCulled = false; scene.add(m); const ring = waterRing(2.4); ring.position.set(x, G.course.level(z) + 0.4, z); scene.add(ring); o.drops.push({ m, ring, x, z, vy: -8 }); } }
-    if (o.drops) for (const d of o.drops) { d.vy -= 20 * dt; d.m.position.y += d.vy * dt; d.m.rotation.x += dt * 4; if (d.m.position.y <= G.course.level(d.z)) { d.dead = true; scene.remove(d.m); scene.remove(d.ring); splash(_p.set(d.x, G.course.level(d.z), d.z), 1.3); puff(_p.set(d.x, G.course.level(d.z) + 1, d.z), 8, 0xdddddd, { size: 1.6, speed: 2, life: 1.2, grav: -2 }); if (Math.abs(d.z - me.z) < 30) sfxT('splash', 0.2); for (const R of G.racers) if (Math.abs(R.x - d.x) < 2.6 && Math.abs(R.z - d.z) < 3) bump(R, 'lava'); } }
+    if (o.t === 'lava' && Math.abs(dz) < 70 && G.state === 'race') { o.next -= dt; if (o.next <= 0) { o.next = rnd(0.6, 1.2); const x = clamp(me.x + rnd(-8, 8), -HW + 2, HW - 2), z = me.z - rnd(25, 45); const m = new THREE.Mesh(LAVA_G, LAVA_M); m.lava = 1; m.position.set(x, G.course.level(z) + 30, z); m.frustumCulled = false; scene.add(m); const ring = waterRing(2.4); ring.position.set(x, G.course.level(z) + 0.4, z); scene.add(ring); o.drops.push({ m, ring, x, z, vy: -8 }); } }
+    if (o.drops) for (const d of o.drops) { if (d.m.lava && Math.random() < dt * 40) puff(d.m.position, 1, 0xff8a1a, { add: true, size: rnd(0.8, 1.4), speed: 0.4, life: 0.45, grav: -2, cols: [0xffc23a, 0xff6a1a, 0x6a6a6a] }); d.vy -= 20 * dt; d.m.position.y += d.vy * dt; d.m.rotation.x += dt * 4; if (d.m.position.y <= G.course.level(d.z)) { d.dead = true; scene.remove(d.m); scene.remove(d.ring); splash(_p.set(d.x, G.course.level(d.z), d.z), 1.3); puff(_p.set(d.x, G.course.level(d.z) + 1, d.z), 8, 0xdddddd, { size: 1.6, speed: 2, life: 1.2, grav: -2 }); if (Math.abs(d.z - me.z) < 30) sfxT('splash', 0.2); for (const R of G.racers) if (Math.abs(R.x - d.x) < 2.6 && Math.abs(R.z - d.z) < 3) bump(R, 'lava'); } }
     if (o.drops) o.drops = o.drops.filter(d => !d.dead);
     if (o.t === 'cannon' && Math.abs(dz) < 80 && G.state === 'race') { o.next -= dt; if (o.next <= 0) { o.next = rnd(1.6, 2.6); const x = clamp(me.x + rnd(-6, 6), -HW + 2, HW - 2), z = me.z - rnd(30, 45); sfx('cannon'); puff(_p.set(o.side * (HW + 7), G.course.level(o.z) + 3, o.z), 10, 0x888888, { size: 1.4, speed: 3, life: 0.8 }); const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), flat(0x1a1a1a)); m.position.set(o.side * (HW + 7), G.course.level(z) + 4, o.z); m.frustumCulled = false; scene.add(m); const ring = waterRing(2.2); ring.position.set(x, G.course.level(z) + 0.4, z); scene.add(ring); (o.drops = o.drops || []).push({ m, ring, x, z, vy: 9, ball: { from: m.position.clone(), t: 0 } }); } }
     if (o.t === 'cannon' && o.drops) for (const d of o.drops) if (d.ball) { d.ball.t += dt / 1.3; const k = d.ball.t; d.m.position.set(d.ball.from.x + (d.x - d.ball.from.x) * k, d.ball.from.y + Math.sin(k * PI) * 12 - k * (d.ball.from.y - G.course.level(d.z)), d.ball.from.z + (d.z - d.ball.from.z) * k); if (k >= 1) { d.m.position.y = G.course.level(d.z) - 1; d.vy = -1; } }
   }
+  // only the two nearest signs of each colour (danger, animal, good) show at a time, so it is clear which one is close
+  const near = { r: [], b: [], g: [] };
+  for (const o of G.objs) if (o.tag && o.tag.visible && o.obj.visible) near[o.t === 'pet' ? 'b' : DANGER[o.t] ? 'r' : 'g'].push(o);
+  for (const k in near) { const L = near[k]; if (L.length > 2) { L.sort((a, b) => b.z - a.z); for (let i = 2; i < L.length; i++) L[i].tag.visible = false; } for (const o of L) if (o.stalk) o.stalk.visible = o.tag.visible; }
   coinIM.count = nC; coinIM.instanceMatrix.needsUpdate = true; bubIM.count = nB; bubIM.instanceMatrix.needsUpdate = true;
 }
 function places() { return [...G.racers].sort((a, b) => (a.done && b.done) ? a.place - b.place : a.done ? -1 : b.done ? 1 : a.z - b.z); }
@@ -720,7 +724,7 @@ function thumb(id) {
   try {
     if (!TR) { const cv = document.createElement('canvas'); const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: true }); r.setSize(240, 150, false); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15; const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xe4f0ff, 0x4a7a9a, 2.4)); const d = new THREE.DirectionalLight(0xffeccc, 2.8); d.position.set(-6, 10, -8); sc.add(d); const g = new THREE.Mesh(new THREE.CircleGeometry(4, 32), new THREE.MeshBasicMaterial({ map: dotTex, color: 0x0a3a6a, transparent: true, opacity: 0.45, depthWrite: false })); g.rotation.x = -PI / 2; g.position.y = -0.3; sc.add(g); TR = { r, sc, cam: new THREE.PerspectiveCamera(30, 1.6, 0.1, 100), g }; }
     const V = makeBoat(id, PF.color, { seat: 0xffffff, deck: PF.color, bottom: 0xf4f6f8, stripe: 0xffffff }); TR.sc.add(V.obj); const L = Math.max(V.size.z, 3.4) + (id === 'pirate' ? 1.5 : 0); TR.g.scale.set(V.size.x / 3.5, V.size.z / 4, 1);
-    TR.cam.position.set(L * 0.95, L * 0.5 + 0.6, -L * 0.95); TR.cam.lookAt(0, id === 'pirate' ? 1.2 : 0.5, 0); TR.r.render(TR.sc, TR.cam);
+    TR.cam.position.set(L * 0.95, L * 0.5 + 0.6, -L * 0.95); TR.cam.lookAt(0, id === 'pirate' ? 1.2 : 0.5, id === 'jetski' ? 2.3 : 0); TR.r.render(TR.sc, TR.cam);
     thumbCache[key] = TR.r.domElement.toDataURL(); TR.sc.remove(V.obj);
   } catch (e) { thumbCache[key] = ''; }
   return thumbCache[key];

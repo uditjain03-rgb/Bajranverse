@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { canvasTex, flat, mesh, lumpy, mergeStatic, mergeGeometries, CHUNK } from './gfx.js';
 import { kit, nat, NT, PINE, BUSH, ROCK, FLOW } from './track.js';
-import { palmTree, hillMesh, reeds, lilyPads, shoreRocks, cloudTex, sunTex, floeMesh, cliffMesh, rockMesh } from './sea.js';
+import { palmTree, hillMesh, reeds, lilyPads, shoreRocks, cloudTex, sunTex, floeMesh, cliffMesh, rockMesh, thatchHut, snowFir, ghatHouse2, shikhara, ghatUmbrella, gantryCrane, saguaro, stoneRuin, shipwreck, mooredBoat, ferryMesh } from './sea.js';
 const palm = () => palmTree(rnd(5.5, 8));
 const PI = Math.PI;
 let seed = 1; const R = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), rnd = (a, b) => a + R() * (b - a), pick = a => a[Math.floor(R() * a.length)];
@@ -188,12 +188,12 @@ function lighthouse() { const o = grp(); for (let i = 0; i < 6; i++) mesh(new TH
 function blackRock() { const o = grp(), r = rockMesh(rnd(2, 5), 'volcano'); r.position.y = 0.6; o.add(r); if (R() < 0.35) { const l = new THREE.Mesh(new THREE.BoxGeometry(rnd(1, 2), 0.2, rnd(6, 14)), glow(0xff5a1a)); l.position.set(rnd(-2, 2), 0.2, 0); o.add(l); } o.userData.gap = rnd(0, 6); o.userData.dy = -0.2; return o; }
 function ruin() { const o = grp(), c = flat(0x8a8a6a); for (let i = 0; i < 3; i++) mesh(lumpy(new THREE.BoxGeometry(rnd(2, 4), rnd(1.5, 3), rnd(2, 4)), 0.2), c, rnd(-2, 2), 1 + i * 2, rnd(-2, 2), o); const t = nat(NT, 1.2, 1.8); if (t) { t.position.x = 3; o.add(t); } o.userData.gap = rnd(3, 8); return o; }
 const SCENE = {
-  lagoon: { step: () => rnd(6, 11), near: () => { const r = R(); const o = r < 0.45 ? palm() : r < 0.62 ? umbrella() : r < 0.75 ? hut() : nat(['Plant_1_Big', 'Plant_7_Big', 'Fern_1', 'Bush_Common_Flowers'], 1.4, 2.2); if (o) o.userData.gap = o.userData.gap ?? rnd(1, 12); return o; }, far: () => R() < 0.7 ? palm() : nat(ROCK, 2, 3) },
-  jungle: { step: () => rnd(3.5, 6), near: () => { const r = R(); const o = r < 0.55 ? nat(NT, 1.3, 2.2) : r < 0.85 ? nat(['Bush_Common_Flowers', 'Plant_1_Big', 'Plant_7_Big', ...FLOW], 1.4, 2.4) : ruin(); if (o && o.userData.gap === undefined) o.userData.gap = rnd(0, 9); return o; }, far: () => nat(NT, 1.6, 2.6) },
-  canyon: { step: () => rnd(6, 10), near: () => rockArch(), far: () => rockArch() },
-  arctic: { step: () => rnd(6, 10), near: () => R() < 0.5 ? iceCliff() : snowPine(), far: () => R() < 0.6 ? snowPine() : iceCliff() },
-  ghats: { step: () => rnd(11, 15), near: s => { const r = R(); return r < 0.4 ? steps(s) : r < 0.65 ? temple(s) : ghatHouse(s); }, far: s => ghatHouse(s) },
-  harbour: { step: () => rnd(10, 14), near: () => { const r = R(); const o = r < 0.45 ? tower() : r < 0.65 ? crane() : r < 0.85 ? kit('cargo-container-a', 3) : lamp(); if (o && o.userData.gap === undefined) o.userData.gap = rnd(2, 6); return o; }, far: () => tower() },
-  storm: { step: () => rnd(7, 11), near: () => R() < 0.12 ? lighthouse() : blackRock(), far: () => blackRock() },
+  lagoon: { step: () => rnd(6, 11), near: () => { const r = R(); const o = r < 0.45 ? palm() : r < 0.6 ? umbrella() : r < 0.74 ? thatchHut() : nat(['Plant_1_Big', 'Plant_7_Big', 'Fern_1', 'Bush_Common_Flowers'], 1.4, 2.2); if (o) o.userData.gap = o.userData.gap ?? rnd(1, 12); return o; }, far: () => R() < 0.7 ? palm() : nat(ROCK, 2, 3) },
+  jungle: { step: () => rnd(3.5, 6), near: () => { const r = R(); const o = r < 0.55 ? nat(NT, 1.3, 2.2) : r < 0.85 ? nat(['Bush_Common_Flowers', 'Plant_1_Big', 'Plant_7_Big', ...FLOW], 1.4, 2.4) : stoneRuin(); if (o && o.userData.gap === undefined) o.userData.gap = rnd(0, 9); return o; }, far: () => nat(NT, 1.6, 2.6) },
+  canyon: { step: () => rnd(6, 10), near: () => R() < 0.3 ? saguaro() : rockArch(), far: () => rockArch() },
+  arctic: { step: () => rnd(6, 10), near: () => R() < 0.45 ? iceCliff() : snowFir(rnd(5, 9)), far: () => R() < 0.6 ? snowFir(rnd(6, 11)) : iceCliff() },
+  ghats: { step: () => rnd(9, 13), near: s => { const r = R(); return r < 0.28 ? steps(s) : r < 0.42 ? ghatUmbrella() : r < 0.58 ? shikhara(s) : r < 0.7 ? mooredBoat() : ghatHouse2(s); }, far: s => R() < 0.25 ? shikhara(s) : ghatHouse2(s) },
+  harbour: { step: () => rnd(10, 14), near: () => { const r = R(); let o; if (r < 0.1) { o = grp(); o.add(ferryMesh('ferry', true)); o.userData.gap = 1.5; o.userData.dy = -0.4; } else o = r < 0.48 ? tower() : r < 0.64 ? gantryCrane() : r < 0.85 ? kit('cargo-container-a', 3) : lamp(); if (o && o.userData.gap === undefined) o.userData.gap = rnd(2, 6); return o; }, far: () => tower() },
+  storm: { step: () => rnd(7, 11), near: () => { const r = R(); return r < 0.1 ? lighthouse() : r < 0.17 ? shipwreck() : blackRock(); }, far: () => blackRock() },
   volcano: { step: () => rnd(5, 8), near: () => blackRock(), far: () => R() < 0.3 ? nat(PINE, 1.2, 1.8) : blackRock() },
 };

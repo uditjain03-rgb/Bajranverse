@@ -21,6 +21,13 @@ passengers, a harbour ferry with lit windows. New fun: a golden ⭐ star animal 
 blast you up, treasure chests, slalom hoops, seagulls and jumping fish. Worlds: rounded hills instead of cone mountains,
 soft clouds, a sunset sun, wet-sand shorelines, layered canyon cliffs, smooth ice cliffs, coconut palms, lily pads and
 reeds, shore rocks.
+**v4.1:** every boat has a sunken seating well (or, for the jet ski, a towed inflatable raft) with padded benches and seats
+for 6 or more animals (catamaran 9, dragon boat 10); seats and the driver's place come from `makeBoat` (V.slots,
+V.driver). Rescue rafts never look like dangers (bamboo raft, orange life raft, ring, crate, tyre) and all fly a blue SOS
+flag; icebergs and ice floes no longer carry penguins. Only the two nearest signs of each colour show. New bank scenery:
+thatched huts, snowy firs, Indian riverside houses, shikhara temples, ghat umbrellas, moored boats, gantry cranes, moored
+ferries, cacti, stone ruins, shipwrecks; world ramps (inflatable, ice, logs), Animal Island at the finish, a hippo bounce
+pad in the jungle, a real pirate ship firing the storm cannon, glowing lava bombs.
 
 **Mad Taxi Masti** (`src/taxi`, app `../taxiapp`, `com.bajrangverse.madtaxi`): drive a real kaali-peeli taxi through eight
 Indian places (`src/common/street.js`), each matched to its passenger: Shaadi Street at night (groom late for his

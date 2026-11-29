@@ -168,6 +168,7 @@ function turtleParts(parts, gl, glow, armP) {
 // ---------------- what the animals float on ----------------
 const plankTex = canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#c0884a'; c.fillRect(0, 0, w, h); for (let i = 0; i < 4; i++) { c.fillStyle = ['#b07a40', '#c8925a', '#a87038', '#c08448'][i]; c.fillRect(0, i * 32 + 1, w, 30); for (let k = 0; k < 14; k++) { c.strokeStyle = 'rgba(70,40,15,.35)'; c.lineWidth = 1; c.beginPath(); const y = i * 32 + 3 + Math.random() * 26; c.moveTo(0, y); c.bezierCurveTo(w * 0.3, y + Math.random() * 4 - 2, w * 0.6, y + Math.random() * 4 - 2, w, y); c.stroke(); } c.fillStyle = '#5a3418'; c.fillRect(0, i * 32, w, 2); } c.fillStyle = '#3a2410'; for (const [x, y] of [[10, 16], [118, 16], [10, 80], [118, 80], [10, 48], [118, 112]]) { c.beginPath(); c.arc(x, y, 2.5, 0, 7); c.fill(); } });
 const crateMat = new THREE.MeshStandardMaterial({ map: plankTex, roughness: 0.85 });
+const sosTex = canvasTex(96, 64, (c, w, h) => { c.fillStyle = '#1a8aff'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = 'bold 30px Fredoka, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('SOS', w / 2, h / 2 + 2); });
 export function makeRaft(t) {
   const g = new THREE.Group(); seed = 7 + Math.floor(Math.random() * 1e5);
   if (t === 'ring') { const m = bake([paint(T(To(1.0, 0.36, 16, 32), 0, 0, 0, 1, 1, 1, PI / 2), (x, y, z) => (Math.floor((Math.atan2(z, x) / PI + 1) * 4) % 2 ? 0xff5aa8 : 0xffffff))], MAT.gloss); g.add(m); }
@@ -176,9 +177,18 @@ export function makeRaft(t) {
   if (t === 'crate') { const b = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 1.5), crateMat); b.position.y = 0.3; g.add(b); g.add(bake([paint(T(Bx(1.56, 0.12, 0.12), 0, 0.8, 0.72), 0x5a3418), paint(T(Bx(1.56, 0.12, 0.12), 0, 0.8, -0.72), 0x5a3418), paint(T(Bx(0.12, 0.12, 1.56), 0.72, 0.8, 0), 0x5a3418), paint(T(Bx(0.12, 0.12, 1.56), -0.72, 0.8, 0), 0x5a3418)])); }
   if (t === 'tyre') g.add(bake([paint(T(To(0.85, 0.36, 12, 28), 0, 0, 0, 1, 1, 1, PI / 2), (x, y, z) => (Math.sin(Math.atan2(z, x) * 40) > 0.6 && Math.abs(y) < 0.2 ? 0x101012 : 0x26262a))], MAT.soft));
   if (t === 'buoy') g.add(bake([paint(T(To(0.72, 0.22, 12, 28), 0, 0, 0, 1, 1, 1, PI / 2), (x, y, z) => (Math.floor((Math.atan2(z, x) / PI + 1) * 4) % 2 ? 0xff3a2a : 0xffffff))], MAT.gloss));
+  // an orange inflatable life raft (fat tube, dark floor, white bands)
+  if (t === 'sos') g.add(bake([paint(T(To(1.05, 0.3, 12, 30), 0, 0.12, 0, 1, 1, 1, PI / 2), (x, y, z) => Math.abs(Math.sin(Math.atan2(z, x) * 3)) < 0.12 ? 0xffffff : 0xff6a10), paint(T(Cy(1.0, 1.0, 0.06, 24), 0, -0.05, 0), 0x2a2a30)], MAT.gloss));
+  // a bamboo raft: poles tied side by side
+  if (t === 'bamboo') { const parts = []; for (let i = 0; i < 7; i++) parts.push(paint(T(Cy(0.14, 0.14, 2.6, 8), -0.84 + i * 0.28, 0.12, 0, 1, 1, 1, PI / 2), (x, y, z) => Math.abs((z + 5) % 0.65 - 0.32) < 0.03 ? 0x6a7a2a : mix(0xa8b05a, 0xc8c87a, 0.5 + 0.5 * Math.sin(x * 9)))); for (const z of [-0.9, 0.9]) parts.push(paint(T(Bx(2.1, 0.08, 0.1), 0, 0.27, z), 0x7a5a2a)); g.add(bake(parts)); }
+  // every rescue raft flies a blue SOS flag, so it never looks like a danger
+  const flag = new THREE.Group(), fy = RAFT_TOP[t] ?? 0.3; flag.position.set(t === 'crate' ? 0.6 : 0.75, fy - 0.05, t === 'crate' ? 0.6 : 0.2);
+  flag.add(bake([paint(T(Cy(0.03, 0.03, 1.8, 6), 0, 0.9, 0), 0xf4f4f4), paint(T(S(0.06, 8), 0, 1.82, 0), 0xffc21a)], MAT.gloss));
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.5, 6, 1), new THREE.MeshStandardMaterial({ map: sosTex, side: THREE.DoubleSide, roughness: 0.7 })); cloth.geometry.translate(0.375, 0, 0); cloth.position.y = 1.5; flag.add(cloth);
+  g.add(flag); g.userData.flag = cloth;
   return g;
 }
-export const RAFT_TOP = { ring: 0.25, log: 0.5, floe: 0.34, crate: 0.85, tyre: 0.3, buoy: 0.2 };
+export const RAFT_TOP = { ring: 0.25, log: 0.5, floe: 0.34, crate: 0.85, tyre: 0.3, buoy: 0.2, sos: 0.05, bamboo: 0.3 };
 
 // ---------------- dangers on the water ----------------
 export function rockMesh(r, world) {
@@ -425,3 +435,122 @@ export function animalHome() {
   const o = new THREE.Group(); o.add(bake(parts)); return o;
 }
 export function pierDeck(w, d) { return bake([paint(new THREE.BoxGeometry(w, 0.35, d, 1, 1, Math.round(d * 2)), (x, y, z) => { const k = Math.floor(z * 2.2 + 100); return mix(0xa8703a, 0xc8925a, ((k * 7919) % 13) / 13 * 0.8 + (Math.abs(z * 2.2 % 1) < 0.08 ? -0.5 : 0)); })]); }
+
+// ---------------- more nature and buildings for the banks ----------------
+// a thatched beach hut on stilts: plank walls, a shaggy straw roof with a fringe, a door and a little ladder
+export function thatchHut() {
+  const parts = [], plank = (x, y, z) => mix(0x9a6a3a, 0xc08a52, 0.5 + 0.5 * Math.sin((x + z) * 14));
+  for (const x of [-1.3, 1.3]) for (const z of [-1.3, 1.3]) parts.push(paint(T(Cy(0.1, 0.12, 1.4, 6), x, 0.5, z), 0x6a4a2a));
+  parts.push(paint(T(Bx(3.0, 0.15, 3.0), 0, 1.2, 0), plank), paint(T(Bx(2.6, 1.8, 2.6), 0, 2.15, 0), plank));
+  const roof = new THREE.ConeGeometry(2.6, 2.0, 18, 4, true); const rp = roof.attributes.position; for (let i = 0; i < rp.count; i++) { const y = rp.getY(i); if (y < -0.9) { const a = Math.atan2(rp.getZ(i), rp.getX(i)); rp.setY(i, y - 0.12 * Math.abs(Math.sin(a * 9))); } } roof.computeVertexNormals();
+  parts.push(paint(T(roof, 0, 4.0, 0, 1, 1, 1, 0, PI / 4), (x, y) => mix(0xb89a52, 0xe0c47a, 0.5 + 0.5 * Math.sin(y * 18 + Math.atan2(x, 1) * 3))));
+  parts.push(paint(T(Bx(0.06, 1.3, 0.8), -1.32, 1.95, 0), 0x5a3418), paint(T(Bx(0.06, 0.6, 0.6), -1.32, 2.4, 0.85), 0x3a5a6a));
+  for (let i = 0; i < 4; i++) parts.push(paint(T(Bx(0.08, 0.05, 0.6), -1.75 - i * 0.12, 1.05 - i * 0.28, 0), 0x6a4a2a));
+  const o = new THREE.Group(); o.add(bake(parts, MAT.two)); return o;
+}
+// a snowy fir: drooping tiers with snow on top, a little trunk
+export function snowFir(h = 7) {
+  const parts = [paint(T(Cy(0.18, 0.28, 1.4, 7), 0, 0.7, 0), 0x4a3020)];
+  for (let i = 0; i < 5; i++) { const r = (1 - i / 5) * h * 0.28 + 0.35, y = 1.1 + i * h * 0.16, g = new THREE.ConeGeometry(r, h * 0.26, 14, 2), p = g.attributes.position; for (let k = 0; k < p.count; k++) if (p.getY(k) < -h * 0.12) { const a = Math.atan2(p.getZ(k), p.getX(k)); p.setY(k, p.getY(k) - 0.18 * Math.abs(Math.sin(a * 6))); } g.computeVertexNormals(); parts.push(paint(T(g, 0, y + h * 0.13, 0), (x, yy, z, nx, ny) => ny > 0.55 && yy > y + h * 0.05 ? 0xf4f8ff : mix(0x1e4a32, 0x2e6a42, 0.5 + 0.5 * Math.sin(x * 7 + z * 5)))); }
+  const o = new THREE.Group(); o.add(bake(parts)); return o;
+}
+// an Indian riverside house: coloured walls, arched windows with frames, a balcony, a rooftop parapet and water tank
+export function ghatHouse2(s) {
+  const h = rnd(8, 15), w = rnd(6, 8), d = 7, wall = pick([0xffb0a0, 0xa0d8ff, 0xffe08a, 0xb8f0b0, 0xffc8e8, 0xf4f0e8, 0xffc890]), parts = [];
+  parts.push(paint(T(Bx(w, h, d, 2, 4, 2), 0, h / 2, 0), (x, y) => mix(wall, 0xffffff, 0.08 + 0.1 * Math.sin(y * 0.8)).lerp(C(0x8a7a6a), sstep(1.2, 0, y) * 0.35)));
+  const fx = -s * (w / 2 + 0.02);
+  for (let y = 2.2; y < h - 1.2; y += 2.8) for (let z = -d / 2 + 1.4; z < d / 2 - 1; z += 1.9) {
+    parts.push(paint(T(Bx(0.08, 1.3, 0.95), fx, y, z), 0xf8f4ec), paint(T(Cy(0.48, 0.48, 0.08, 12, false), fx, y + 0.62, z, 1, 1, 1, 0, 0, PI / 2), 0xf8f4ec));
+    parts.push(paint(T(Bx(0.1, 1.1, 0.72), fx - s * 0.01, y - 0.05, z), 0x2a3a4a), paint(T(Cy(0.36, 0.36, 0.1, 12), fx - s * 0.01, y + 0.5, z, 1, 1, 1, 0, 0, PI / 2), 0x2a3a4a));
+  }
+  if (h > 10) { const by = 5.0; parts.push(paint(T(Bx(1.0, 0.15, d - 1), fx - s * 0.5, by - 0.7, 0), 0xe8e0d0)); for (let z = -d / 2 + 0.7; z <= d / 2 - 0.7; z += 0.5) parts.push(paint(T(Bx(0.06, 0.6, 0.06), fx - s * 0.95, by - 0.35, z), 0xffffff)); parts.push(paint(T(Bx(0.08, 0.08, d - 1), fx - s * 0.95, by - 0.05, 0), 0xffffff)); }
+  parts.push(paint(T(Bx(w + 0.3, 0.5, d + 0.3), 0, h + 0.25, 0), 0xffffff), paint(T(Cy(0.6, 0.6, 1.1, 12), s * 1.5, h + 1.0, 1.5), 0x2a2a2e));
+  const o = new THREE.Group(); o.add(bake(parts)); o.userData.gap = rnd(11, 16); o.userData.dy = 3; return o;
+}
+// a Hindu temple: a curved ribbed shikhara tower on a plinth, an amalaka ring, a golden kalash and a saffron flag
+export function shikhara(s) {
+  const parts = [], base = 0xe8c48a;
+  parts.push(paint(T(Bx(6.5, 1.2, 6.5), 0, 0.6, 0), 0xd8b07a), paint(T(Bx(5.5, 4, 5.5), 0, 3.2, 0), (x, y) => mix(base, 0xf4dca8, 0.5 + 0.5 * Math.sin(y * 4))));
+  const pts = []; for (let i = 0; i <= 14; i++) { const t = i / 14; pts.push(new THREE.Vector2(2.9 * (1 - t) ** 0.7 * (1 - t * 0.1) + 0.35, t * 7.5)); }
+  const tower = new THREE.LatheGeometry(pts, 24); parts.push(paint(T(tower, 0, 5.2, 0), (x, y, z) => { const a = Math.atan2(z, x); return mix(0xd8a868, 0xf4d49a, 0.5 + 0.5 * Math.cos(a * 12)).lerp(C(0xc8884a), (Math.sin(y * 3.2) > 0.85) ? 0.6 : 0); }));
+  parts.push(paint(T(To(0.75, 0.25, 8, 20), 0, 12.9, 0, 1, 0.8, 1, PI / 2), 0xe8c48a), paint(T(S(0.35, 10), 0, 13.5, 0, 1, 1.3, 1), 0xffc21a), paint(T(Co(0.18, 0.6, 8), 0, 14.1, 0), 0xffc21a));
+  parts.push(paint(T(Cy(0.04, 0.04, 2.4, 5), 0.5, 14.2, 0), 0x5a3a1a), paint(T(Bx(0.04, 0.6, 1.0), 0.5, 15.0, 0.5), 0xff8a1a));
+  parts.push(paint(T(Bx(0.15, 2.4, 1.6), -s * 2.8, 2.4, 0), 0x6a3a1a), paint(T(Cy(0.8, 0.8, 0.15, 14, false), -s * 2.8, 3.6, 0, 1, 1, 1, 0, 0, PI / 2), 0x6a3a1a));
+  const o = new THREE.Group(); o.add(bake(parts)); o.userData.gap = rnd(10, 14); o.userData.dy = 3; return o;
+}
+// the big straw umbrellas of the ghats, with a wooden platform and a priest's mat
+export function ghatUmbrella() {
+  const parts = [paint(T(Cy(0.08, 0.08, 3.2, 6), 0, 1.6, 0), 0x6a4a2a)];
+  const g = new THREE.ConeGeometry(2.4, 0.9, 20, 1, true); parts.push(paint(T(g, 0, 3.3, 0), (x, y, z) => mix(0xc8a050, 0xe8c878, 0.5 + 0.5 * Math.sin(Math.atan2(z, x) * 20))));
+  parts.push(paint(T(Bx(2.2, 0.3, 2.2), 0, 0.15, 0), 0x8a6a3a), paint(T(Bx(1.2, 0.04, 0.8), 0.2, 0.32, 0), pick([0xff4a6a, 0xff8a1a, 0xffd23f])));
+  const o = new THREE.Group(); o.add(bake(parts, MAT.two)); o.userData.gap = rnd(0, 3); return o;
+}
+// a dockside gantry crane: two lattice legs, a long boom, a cabin, hanging hook
+export function gantryCrane() {
+  const parts = [], c = 0xff8a1a;
+  for (const z of [-3, 3]) for (const x of [-2, 2]) { parts.push(paint(T(Bx(0.5, 20, 0.5), x, 10, z), c)); for (let y = 2; y < 19; y += 3) parts.push(paint(T(Bx(4, 0.2, 0.2), 0, y, z), c), paint(T(Bx(0.2, 0.2, 6), x, y + 1.5, 0), c)); }
+  parts.push(paint(T(Bx(1.2, 1.2, 26), 0, 20.6, -6), c), paint(T(Bx(2.2, 2, 2.4), 0, 19.6, 2), 0x2a2a30), paint(T(Bx(1.8, 0.8, 0.1), 0, 19.8, 0.78), 0x8ac8ec));
+  parts.push(paint(T(Cy(0.04, 0.04, 8, 4), 0, 16.3, -14), 0x2a2a2e), paint(T(Bx(0.6, 0.5, 0.4), 0, 12.2, -14), 0xffc21a));
+  const o = new THREE.Group(); o.add(bake(parts)); o.userData.gap = rnd(4, 8); return o;
+}
+export function saguaro() {
+  const parts = [], green = (x, y, z) => mix(0x3a6a2a, 0x5a8a3a, 0.5 + 0.5 * Math.cos(Math.atan2(z, x) * 10)), h = rnd(3.5, 6);
+  parts.push(paint(T(Cy(0.38, 0.42, h, 14), 0, h / 2, 0), green), paint(T(S(0.38, 14), 0, h, 0), green));
+  for (const sd of [-1, 1]) if (R() < 0.8) { const y = rnd(1.5, h * 0.6), l = rnd(1, 2); parts.push(paint(T(Cy(0.26, 0.26, 0.8, 12), sd * 0.6, y, 0, 1, 1, 1, 0, 0, PI / 2), green), paint(T(Cy(0.26, 0.26, l, 12), sd * 1.0, y + l / 2, 0), green), paint(T(S(0.26, 12), sd * 1.0, y + l, 0), green)); }
+  const o = new THREE.Group(); o.add(bake(parts)); o.userData.gap = rnd(1, 8); return o;
+}
+// mossy stone ruins: broken pillars and a fallen block in smooth weathered stone
+export function stoneRuin() {
+  const o = new THREE.Group(), stone = (x, y, z, nx, ny) => mix(0x7a7a6a, 0x9a9a88, 0.5 + n3(x * 2, y * 2, z * 2)).lerp(C(0x4a7a2a), ny > 0.6 ? 0.7 : sstep(0.2, 0.6, n3(x, y * 3, z)) * 0.5);
+  const parts = []; for (let i = 0; i < 3; i++) { const h = rnd(1.5, 4.5), x = rnd(-3, 3), z = rnd(-3, 3); parts.push(paint(noisy(new THREE.CylinderGeometry(0.55, 0.62, h, 12, 4), 0.06, 2), stone)); parts[parts.length - 1].translate(x, h / 2, z); }
+  parts.push(paint(T(noisy(new THREE.BoxGeometry(3, 0.9, 1.4, 3, 1, 2), 0.1, 1.5), 0, 0.45, 1.5, 1, 1, 1, 0, 0.5), stone));
+  o.add(bake(parts)); o.userData.gap = rnd(3, 8); return o;
+}
+// an old shipwreck on the rocks, tilted, with a broken mast
+export function shipwreck() {
+  const parts = [], wood = (x, y) => mix(0x3a2a1a, 0x5a4028, 0.5 + 0.5 * Math.sin(y * 20));
+  parts.push(paint(loft([[-5, 0.2, 0.5, 1.2], [-3.5, 1.6, 1.5, 0.8], [0, 2.2, 1.8, 0.6], [3, 2.0, 1.7, 0.7], [4.5, 1.6, 1.5, 0.9]], 14, 1, 0.05), wood));
+  parts.push(paint(T(Cy(0.15, 0.18, 6, 8), 0, 3.4, -0.8, 1, 1, 1, 0.3, 0, 0.25), 0x3a2a1a), paint(T(Bx(3, 0.12, 0.12), 0.3, 5.4, -0.2, 1, 1, 1, 0, 0, 0.5), 0x3a2a1a));
+  const o = new THREE.Group(), m = bake(parts); m.rotation.set(0.1, 0.6, 0.35); o.add(m); o.userData.gap = rnd(4, 10); o.userData.dy = -0.6; return o;
+}
+// a small wooden boat moored at the bank
+export function mooredBoat() {
+  const col = pick([0x1aa89a, 0x2a6ab0, 0xe8402a, 0xffb21a]), parts = [paint(loft([[-2.2, 0.05, 0.25, 0.75], [-1.6, 0.6, 0.45, 0.5], [0, 0.85, 0.5, 0.4], [1.6, 0.6, 0.45, 0.5], [2.2, 0.05, 0.25, 0.75]], 12, 1, 0.04), (x, y, z, nx, ny) => ny > 0.8 ? 0x8a5a2a : y > 0.25 ? col : 0x5a3418)];
+  parts.push(paint(T(Bx(1.6, 0.08, 0.3), 0, 0.45, 0.3), 0x6a4a2a), paint(T(Cy(0.04, 0.04, 2.6, 5), 0.5, 0.5, 0, 1, 1, 1, 0, 0, 1.3), 0x8a6a3a));
+  const o = new THREE.Group(); o.add(bake(parts)); o.rotation.y = PI / 2 + rnd(-0.3, 0.3); o.userData.gap = rnd(-4, -2.5); o.userData.dy = -0.25; return o;
+}
+// a hippo that rises out of the river: its broad back is a bounce pad (Jungle)
+export function hippoMesh() {
+  const skin = (x, y, z, nx, ny) => mix(0xb07a8a, 0x6a5a6a, sstep(-0.4, 0.3, ny));
+  const parts = [paint(loft([[1.8, 0.2, 0.2, 0.2], [1.4, 1.0, 0.8, 0.3], [0, 1.4, 1.1, 0.4], [-1.2, 1.2, 1.0, 0.45], [-1.8, 0.85, 0.75, 0.55], [-2.6, 0.75, 0.6, 0.5], [-3.0, 0.6, 0.45, 0.45], [-3.15, 0.2, 0.2, 0.45]].reverse().map(([z, a, b, c]) => [z, a, b, c]), 18), skin)];
+  for (const sd of [-1, 1]) { parts.push(paint(T(S(0.2, 10), sd * 0.45, 1.15, -2.0), 0xffffff), paint(T(S(0.11, 8), sd * 0.47, 1.2, -2.15), 0x101010), paint(T(S(0.16, 8), sd * 0.6, 1.3, -1.7, 0.6, 1, 0.6), 0x8a5a6a), paint(T(S(0.09, 8), sd * 0.25, 0.95, -3.12, 1, 0.6, 0.6), 0x3a2a30)); }
+  return bake(parts, MAT.wet);
+}
+// a jump ramp 7 wide and 7 long, rising 1.9 towards -z: an inflatable (striped, fat side tubes), an ice ramp (Fjord) or
+// a ramp of logs (Jungle)
+export function rampMesh(world) {
+  const parts = [], slope = (y0, z) => y0 + (3.5 - z) * 0.27;
+  if (world === 'arctic') {
+    parts.push(paint(noisy(T(new THREE.BoxGeometry(7, 1, 7, 6, 2, 6), 0, 0, 0), 0.08, 1.5), (x, y, z, nx, ny) => ny > 0.5 ? mix(0xeaf6ff, 0xffffff, 0.5 + n3(x, 0, z)) : 0x8ad0f0));
+    const g = parts[0], p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), z = p.getZ(i); p.setY(i, y > 0 ? slope(0.25, z) : -0.6); } g.computeVertexNormals();
+  } else if (world === 'jungle') {
+    for (let i = 0; i < 8; i++) { const x = -3.1 + i * 0.88, l = new THREE.CylinderGeometry(0.42, 0.45, 7.4, 10); l.rotateX(PI / 2 + 0.27); l.translate(x, 0.95, 0); parts.push(paint(l, (xx, y, z, nx, ny) => Math.abs(nx) < 0.2 && Math.abs(ny) < 0.2 ? 0xd8b080 : mix(0x5a3a20, 0x7a5232, 0.5 + 0.5 * Math.sin(Math.atan2(y, xx - x) * 9)))); }
+    for (const z of [-2.5, 2.5]) parts.push(paint(T(Bx(7.4, 0.14, 0.18), 0, slope(0.98, z) + 0.4, z, 1, 1, 1, 0.27), 0x4a6a2a));
+  } else {
+    const top = new THREE.BoxGeometry(6.2, 0.35, 7.2, 1, 1, 12); top.rotateX(0.27); top.translate(0, 0.95, 0);
+    parts.push(paint(top, (x, y, z, nx, ny) => ny > 0.5 ? (Math.floor((z + 4) * 1.1) % 2 ? 0x2ab8ff : 0xffffff) : 0x1a8ad8));
+    for (const sd of [-1, 1]) { const t = new THREE.CylinderGeometry(0.62, 0.62, 7.4, 16); t.rotateX(PI / 2 + 0.27); t.translate(sd * 3.4, 0.75, 0); parts.push(paint(t, (x, y, z) => Math.abs((z + 10) % 1.8 - 0.9) < 0.12 ? 0xffffff : 0xff5a2a)); parts.push(paint(T(S(0.62, 14), sd * 3.4, 0.75 - 3.7 * Math.sin(0.27) * -1, -3.6, 1, 1, 0.5), 0xff5a2a)); }
+    parts.push(paint(T(Cy(0.5, 0.5, 7.4, 16), 0, 0.0, 3.4, 1, 1, 1, 0, 0, PI / 2), 0xffc21a));
+  }
+  return bake(parts, MAT.gloss);
+}
+// the finish: Animal Island, a sandy island each side with palms, an ANIMAL HOME and bunting
+export function animalIsland(sd) {
+  seed = 21 + Math.floor(Math.random() * 1e5);
+  const o = new THREE.Group(), g = noisy(new THREE.SphereGeometry(10, 28, 14), 0.35, 0.4), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setY(i, y < 0 ? y * 0.1 : y * 0.22); } g.computeVertexNormals();
+  o.add(bake([paint(g, (x, y, z, nx, ny) => mix(0xe8cf90, 0x6ab83a, sstep(1.0, 1.8, y)))]));
+  for (let i = 0; i < 4; i++) { const t = palmTree(rnd(5, 7.5)), a = rnd(0, PI * 2), r = rnd(3.5, 7); t.position.set(Math.cos(a) * r, 1.2, Math.sin(a) * r); o.add(t); }
+  const h = animalHome(); h.position.set(sd * 2, 1.9, -1); h.scale.setScalar(0.8); if (sd < 0) h.rotation.y = PI; o.add(h);
+  return o;
+}
