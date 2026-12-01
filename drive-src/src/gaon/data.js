@@ -1,0 +1,115 @@
+// APNA GAON – game data: items, crops, animals, buildings, villagers, quests and the 50-level chapter roadmap.
+// Pure data (no 3D): the logic (logic.js) and the tests use it directly.
+
+// ---------------- items (everything that can be in the bag) ----------------
+export const ITEMS = {
+  wood: { name: 'Wood', ico: '🪵', kind: 'material', sell: 4, buy: 8, info: 'For building and repairs. Chop it at the wood pile by the forest.' },
+  stone: { name: 'Stone', ico: '🪨', kind: 'material', sell: 4, buy: 9, info: 'For building and repairs. Break it at the quarry by the hills.' },
+  water: { name: 'Water', ico: '💧', kind: 'material', sell: 0, buy: 2, info: 'Waters your crops. Fill it at the pond or the well.' },
+  fodder: { name: 'Fodder', ico: '🌾', kind: 'material', sell: 2, buy: 5, info: 'Feeds your cows, buffaloes and chickens. Comes with every harvest, or buy it.' },
+  wheat: { name: 'Wheat', ico: '🌾', kind: 'crop', sell: 14, info: 'A harvest of golden wheat. Sell it or fill orders.' },
+  rice: { name: 'Rice', ico: '🍚', kind: 'crop', sell: 18, info: 'Fresh paddy rice.' },
+  mustard: { name: 'Mustard', ico: '🌼', kind: 'crop', sell: 24, info: 'Mustard seeds from bright yellow fields.' },
+  veg: { name: 'Vegetables', ico: '🥕', kind: 'crop', sell: 30, info: 'Tomatoes, carrots and gourds.' },
+  milk: { name: 'Milk', ico: '🥛', kind: 'product', sell: 20, info: 'Fresh milk from your cows and buffaloes.' },
+  eggs: { name: 'Eggs', ico: '🥚', kind: 'product', sell: 9, info: 'Eggs from your chickens.' },
+  paneer: { name: 'Paneer', ico: '🧀', kind: 'product', sell: 60, info: 'Made at the dairy from 2 milk.' },
+};
+// ---------------- crops ----------------
+// grow: seconds from watering to harvest (it keeps growing while the game is closed); stages: seedling, young, grown, ready
+export const CROPS = {
+  wheat: { name: 'Wheat', ico: '🌾', seed: 10, grow: 60, water: 1, yield: 3, item: 'wheat', season: 'Rabi (winter)', level: 1 },
+  rice: { name: 'Rice', ico: '🍚', seed: 14, grow: 90, water: 2, yield: 3, item: 'rice', season: 'Kharif (monsoon)', level: 2 },
+  mustard: { name: 'Mustard', ico: '🌼', seed: 18, grow: 120, water: 1, yield: 3, item: 'mustard', season: 'Rabi (winter)', level: 3 },
+  veg: { name: 'Vegetables', ico: '🥕', seed: 24, grow: 150, water: 2, yield: 3, item: 'veg', season: 'All year', level: 4 },
+};
+// ---------------- animals ----------------
+export const ANIMALS = {
+  cow: { name: 'Cow', ico: '🐄', cost: 300, food: 1, product: 'milk', qty: 1, cooldown: 90, level: 3 },
+  buffalo: { name: 'Buffalo', ico: '🐃', cost: 450, food: 2, product: 'milk', qty: 2, cooldown: 120, level: 5 },
+  chicken: { name: 'Chicken', ico: '🐔', cost: 60, food: 1, product: 'eggs', qty: 2, cooldown: 60, level: 2 },
+};
+export const PEN_SIZE = 6;   // animals that fit in the animal pen
+// ---------------- buildings ----------------
+// w×d: footprint in grid cells (2 m each); cost: coins and materials; level: player level needed; fn: what it does
+export const CELL = 2;
+export const BUILDINGS = {
+  mud_house: { name: 'Mud House', cat: 'Homes', ico: '🛖', w: 3, d: 3, cost: { coins: 120, wood: 12 }, level: 1, pop: 4, happy: 2, fn: 'A home for a new village family (+4 people).' },
+  brick_house: { name: 'Brick House', cat: 'Homes', ico: '🏠', w: 4, d: 3, cost: { coins: 300, wood: 10, stone: 20 }, level: 3, pop: 6, happy: 4, fn: 'A strong pakka house (+6 people).' },
+  kirana: { name: 'Kirana Shop', cat: 'Shops', ico: '🏪', w: 3, d: 3, cost: { coins: 150, wood: 10, stone: 5 }, level: 1, happy: 5, fn: 'Mohan sells seeds and buys your produce for 10% more. Villagers order goods here.' },
+  dairy: { name: 'Dairy', cat: 'Production', ico: '🥛', w: 4, d: 3, cost: { coins: 400, wood: 20, stone: 10 }, level: 3, happy: 4, fn: 'Makes paneer from milk (2 milk → 1 paneer).' },
+  school: { name: 'Primary School', cat: 'Public', ico: '🏫', w: 5, d: 4, cost: { coins: 600, wood: 30, stone: 30 }, level: 4, happy: 10, fn: 'Masterji teaches the village children. Big happiness boost.' },
+  panchayat: { name: 'Panchayat Bhawan', cat: 'Public', ico: '🏛️', w: 5, d: 4, cost: { coins: 800, wood: 25, stone: 40 }, level: 5, happy: 10, fn: 'The Sarpanch holds the village meetings here.' },
+  tree: { name: 'Neem Tree', cat: 'Decor', ico: '🌳', w: 1, d: 1, cost: { coins: 15 }, level: 1, happy: 1, fn: 'Shade and fresh air.' },
+  flowers: { name: 'Flower Bed', cat: 'Decor', ico: '🌺', w: 1, d: 1, cost: { coins: 20 }, level: 1, happy: 1, fn: 'Marigolds and roses.' },
+  lamp: { name: 'Street Light', cat: 'Decor', ico: '💡', w: 1, d: 1, cost: { coins: 40, stone: 2 }, level: 2, happy: 1, fn: 'Lights up the lane at night.' },
+  haystack: { name: 'Haystack', cat: 'Decor', ico: '🌾', w: 1, d: 1, cost: { coins: 10, fodder: 2 }, level: 1, happy: 1, fn: 'A golden haystack.' },
+};
+export const BUILD_CATS = ['Homes', 'Shops', 'Production', 'Public', 'Decor'];
+// the fixed places that need repairing (their own models in the village)
+export const REPAIRS = {
+  house: { name: 'Ancestral House', cost: { wood: 10, stone: 5, coins: 50 }, xp: 40 },
+  well: { name: 'Village Well', cost: { stone: 8, coins: 40 }, xp: 30 },
+};
+// ---------------- villagers ----------------
+export const NPCS = {
+  sarpanch: { name: 'Sarpanch Ji', role: 'Village Leader', ico: '👳', person: 'groom', tint: 0xf4f0e8, skin: 0xa86b3c, hair: 0x2a2a2a },
+  ramu: { name: 'Ramu Kaka', role: 'Farmer', ico: '👨‍🌾', person: 'uncle', tint: 0x2a8a4a, skin: 0x8d5524, hair: 0x1a1210 },
+  shanti: { name: 'Shanti Didi', role: 'Dairy Owner', ico: '👩', person: 'pedF', tint: 0xe84a8a, skin: 0xc68642, hair: 0x1a1210 },
+  mohan: { name: 'Mohan Bhaiya', role: 'Shopkeeper', ico: '🧑', person: 'fan', tint: 0xffb21a, skin: 0xa86b3c, hair: 0x1a1210 },
+  masterji: { name: 'Masterji', role: 'Teacher', ico: '👓', person: 'granny', tint: 0x2a6ad8, skin: 0xc68642, hair: 0x9a9a9a },
+};
+// what villagers ask for (orders): item, how many, coins reward on top of the market price
+export const ORDER_POOL = [
+  { npc: 'ramu', item: 'wheat', min: 2, max: 4, text: 'Beta, my flour tin is empty. Can you bring me some wheat?' },
+  { npc: 'shanti', item: 'fodder', min: 3, max: 6, text: 'My cows are hungry! I need fodder.' },
+  { npc: 'mohan', item: 'rice', min: 2, max: 4, text: 'Customers keep asking for rice. Can you supply some?' },
+  { npc: 'masterji', item: 'veg', min: 1, max: 3, text: 'The school mid-day meal needs fresh vegetables.' },
+  { npc: 'sarpanch', item: 'wood', min: 5, max: 9, text: 'The chaupal bench is broken. We need wood to fix it.' },
+  { npc: 'mohan', item: 'milk', min: 1, max: 3, text: 'Milk sells fast in my shop. Bring me some?' },
+  { npc: 'shanti', item: 'mustard', min: 1, max: 3, text: 'I want to press mustard oil for the kitchen.' },
+  { npc: 'ramu', item: 'eggs', min: 2, max: 4, text: 'My grandchildren love anda bhurji!' },
+  { npc: 'masterji', item: 'wheat', min: 3, max: 5, text: 'For the school kitchen: wheat for rotis.' },
+  { npc: 'sarpanch', item: 'stone', min: 5, max: 8, text: 'The village lane has potholes. We need stone.' },
+];
+// ---------------- quests ----------------
+// each objective listens for one game event: { ev, id?, n } (n times). giver: who gives the quest; hint: where to go
+export const QUESTS = [
+  { id: 'q1', title: 'Welcome Home', giver: 'sarpanch', text: 'Welcome to Apna Gaon! Your grandfather\'s old house is waiting. Go and see it.', goal: { ev: 'reach', id: 'house', n: 1 }, hint: 'Walk to your Ancestral House (follow the yellow arrow).', target: 'house', reward: { coins: 50, xp: 20 } },
+  { id: 'q2', title: 'Repair the House', giver: 'sarpanch', text: 'The roof has fallen in. Collect 10 wood and 5 stone, then repair your house.', goal: { ev: 'repair', id: 'house', n: 1 }, hint: 'Chop wood at the wood pile 🪵, break stone at the quarry 🪨, then repair the house.', target: 'house', reward: { coins: 100, xp: 40 } },
+  { id: 'q3', title: 'Clear a Field', giver: 'ramu', text: 'Your family field is full of weeds and rocks. Clear one plot so we can farm.', goal: { ev: 'clear', n: 1 }, hint: 'Go to the fields and clear a plot.', target: 'plot', reward: { coins: 40, xp: 20, fodder: 2 } },
+  { id: 'q4', title: 'Sow Some Wheat', giver: 'ramu', text: 'Wheat is the easiest crop. Plant it and give it water.', goal: { ev: 'plant', id: 'wheat', n: 1 }, hint: 'Stand at a cleared plot and plant wheat, then water it 💧.', target: 'plot', reward: { coins: 30, xp: 20, water: 3 } },
+  { id: 'q5', title: 'The First Harvest', giver: 'ramu', text: 'Water the wheat and wait for it to turn golden. Then harvest it!', goal: { ev: 'harvest', id: 'wheat', n: 1 }, hint: 'Water the wheat, wait until it is golden, then harvest.', target: 'plot', reward: { coins: 60, xp: 30 } },
+  { id: 'q6', title: 'Fix the Village Well', giver: 'sarpanch', text: 'The village well is broken. Fix it with stone so everyone has clean water.', goal: { ev: 'repair', id: 'well', n: 1 }, hint: 'Bring 8 stone and 40 coins to the well.', target: 'well', reward: { coins: 80, xp: 30, water: 5 } },
+  { id: 'q7', title: 'Sell at the Market', giver: 'mohan', text: 'Bring your harvest to my stall in the village square. I pay fair prices!', goal: { ev: 'sell', n: 1 }, hint: 'Go to Mohan\'s stall and sell some produce.', target: 'stall', reward: { coins: 40, xp: 20 } },
+  { id: 'q8', title: 'Open a Kirana Shop', giver: 'mohan', text: 'A real shop would help the whole village. Build a Kirana Shop!', goal: { ev: 'build', id: 'kirana', n: 1 }, hint: 'Tap BUILD and place a Kirana Shop.', target: null, reward: { coins: 80, xp: 40 } },
+  { id: 'q9', title: 'Help a Neighbour', giver: 'shanti', text: 'Villagers need things. Complete one villager order.', goal: { ev: 'order', n: 1 }, hint: 'Talk to a villager with a ❗ and bring what they ask for.', target: 'order', reward: { coins: 100, xp: 40 } },
+  { id: 'q10', title: 'A New Family', giver: 'sarpanch', text: 'A family wants to move to our village. Build them a house!', goal: { ev: 'build', id: 'house', n: 1 }, hint: 'Tap BUILD and place a Mud House or a Brick House.', target: null, reward: { coins: 150, xp: 60 } },
+  // chapter 2 – Growing Village (playable after the tutorial)
+  { id: 'q11', title: 'Chickens in the Yard', giver: 'shanti', text: 'Buy a chicken at the animal pen and feed it.', goal: { ev: 'buyAnimal', id: 'chicken', n: 1 }, hint: 'Go to the animal pen next to your house.', target: 'pen', reward: { coins: 60, xp: 30 } },
+  { id: 'q12', title: 'Grow More Crops', giver: 'ramu', text: 'Harvest 3 crops of any kind.', goal: { ev: 'harvest', n: 3 }, hint: 'Plant, water and harvest in your fields.', target: 'plot', reward: { coins: 120, xp: 50 } },
+  { id: 'q13', title: 'Our First Cow', giver: 'shanti', text: 'A cow gives fresh milk every day. Buy one!', goal: { ev: 'buyAnimal', id: 'cow', n: 1 }, hint: 'Buy a cow at the animal pen (level 3).', target: 'pen', reward: { coins: 100, xp: 50 } },
+  { id: 'q14', title: 'Fresh Milk', giver: 'shanti', text: 'Feed your animals and collect 3 milk.', goal: { ev: 'collect', id: 'milk', n: 3 }, hint: 'Feed a cow, wait, then collect milk.', target: 'pen', reward: { coins: 120, xp: 50 } },
+  { id: 'q15', title: 'Five Happy Customers', giver: 'mohan', text: 'Complete 5 villager orders.', goal: { ev: 'order', n: 5 }, hint: 'Look for villagers with a ❗.', target: 'order', reward: { coins: 250, xp: 80 } },
+  { id: 'q16', title: 'Build the Dairy', giver: 'shanti', text: 'With a dairy we can make paneer from milk!', goal: { ev: 'build', id: 'dairy', n: 1 }, hint: 'Tap BUILD → Production → Dairy.', target: null, reward: { coins: 200, xp: 80 } },
+  { id: 'q17', title: 'A School for Our Children', giver: 'masterji', text: 'The children study under a tree. Build them a school!', goal: { ev: 'build', id: 'school', n: 1 }, hint: 'Tap BUILD → Public → Primary School.', target: null, reward: { coins: 300, xp: 120 } },
+  { id: 'q18', title: 'The Panchayat Bhawan', giver: 'sarpanch', text: 'Our village deserves a proper Panchayat Bhawan.', goal: { ev: 'build', id: 'panchayat', n: 1 }, hint: 'Tap BUILD → Public → Panchayat Bhawan.', target: null, reward: { coins: 400, xp: 150 } },
+  { id: 'q19', title: 'A Growing Village', giver: 'sarpanch', text: 'Grow the village to 30 people.', goal: { ev: 'population', n: 30 }, hint: 'Build more houses.', target: null, reward: { coins: 500, xp: 200 } },
+  { id: 'q20', title: 'Prosperous Farmer', giver: 'ramu', text: 'Earn 5,000 coins in total.', goal: { ev: 'earn', n: 5000 }, hint: 'Farm, sell, fill orders and make paneer.', target: null, reward: { coins: 500, xp: 200 } },
+];
+// ---------------- the roadmap: 10 chapters, 50 levels (one persistent village) ----------------
+export const CHAPTERS = [
+  { n: 1, title: 'A New Beginning', levels: '1–5', missions: 'Arrive, repair the house, clear the farm, plant wheat, fix the well, build a house', live: true },
+  { n: 2, title: 'Growing Village', levels: '6–10', missions: 'More homes, new crops, buy a cow, open a kirana shop, a dairy, a school', live: true },
+  { n: 3, title: 'Village Economy', levels: '11–15', missions: 'Flour mill, vegetable market, ten orders, earn ₹10,000' },
+  { n: 4, title: 'Education & Healthcare', levels: '16–20', missions: 'Recruit a teacher, health centre, sports day' },
+  { n: 5, title: 'Modern Agriculture', levels: '21–25', missions: 'Tractor, irrigation, sugarcane, warehouse, supply the town' },
+  { n: 6, title: 'Village Connectivity', levels: '26–30', missions: 'Bridge, new area, streetlights, auto service, bus stop' },
+  { n: 7, title: 'The Great Village Mela', levels: '31–35', missions: 'Decorate, build stalls, competitions, host the festival' },
+  { n: 8, title: 'Exploration', levels: '36–40', missions: 'Forest, animal rescue, the cave, treasure, a new region' },
+  { n: 9, title: 'A Prosperous Village', levels: '41–45', missions: 'Hospital, bigger school, marketplace, cooperative, 100 residents' },
+  { n: 10, title: "India's Dream Village", levels: '46–50', missions: 'Community centre, solar power, connect villages, championship' },
+];
+// player level from XP: level n needs 60·n·(n+1)/2 XP in total
+export const xpFor = n => 60 * n * (n - 1) / 2;
+export function levelOf(xp) { let n = 1; while (n < 50 && xp >= xpFor(n + 1)) n++; return n; }

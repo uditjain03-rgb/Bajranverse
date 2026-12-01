@@ -554,3 +554,5 @@ export function animalIsland(sd) {
   const h = animalHome(); h.position.set(sd * 2, 1.9, -1); h.scale.setScalar(0.8); if (sd < 0) h.rotation.y = PI; o.add(h);
   return o;
 }
+// the model helpers, for other games' models (Apna Gaon)
+export { paint, T, bake, S, Cy, Co, To, Bx, mix, C, loft, noisy, n3, sstep, prep };

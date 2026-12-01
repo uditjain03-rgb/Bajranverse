@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Apna Gaon</title>
+<style>/*BASE*/
+/* village theme: mud-brown outlines, marigold and leaf-green buttons, cream panels */
+:root { --dark: #3a2410; --b1: #ffb84a; --wood: #e88a1a; --wood2: #b85a0a; --cream: #fff6e4; --cream2: #ffe8c0; --pill: rgba(58,36,16,.72); --shade: rgba(58,36,16,.55); }
+html, body { background: #7ab84a; }
+#hud .pill { font-size: 16px; padding: 4px 10px; border-width: 3px; }
+#res { position: absolute; left: 70px; right: 128px; top: calc(10px + var(--sat)); display: flex; flex-wrap: wrap; gap: 5px; pointer-events: none; }
+#res .pill b { font-weight: 700; }
+#lvlB { position: absolute; left: 10px; top: calc(8px + var(--sat)); width: 54px; height: 54px; border-radius: 50%; border: 4px solid var(--dark); background: radial-gradient(#ffd86a, #e88a1a); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 22px; color: #fff; -webkit-text-stroke: 3px var(--dark); paint-order: stroke fill; pointer-events: auto; }
+#lvlB small { font-size: 10px; -webkit-text-stroke: 2px var(--dark); margin-top: -3px; }
+#xpBar { position: absolute; left: 10px; top: calc(66px + var(--sat)); width: 54px; height: 7px; border-radius: 4px; border: 2px solid var(--dark); background: #3a2410; overflow: hidden; }
+#xpBar i { display: block; height: 100%; width: 0; background: #8ae04a; }
+#mini { position: absolute; right: 10px; top: calc(8px + var(--sat)); width: 112px; height: 112px; border-radius: 16px; border: 4px solid var(--dark); background: #6aa83a; pointer-events: auto; }
+#clockP { position: absolute; right: 10px; top: calc(126px + var(--sat)); width: 112px; justify-content: center; white-space: nowrap; font-size: 13px !important; padding: 3px 4px !important; }
+#quest { position: absolute; left: 10px; top: calc(78px + var(--sat)); width: min(64vw, 300px); background: rgba(255,246,228,.94); color: var(--dark); border: 4px solid var(--dark); border-radius: 16px; padding: 7px 10px; pointer-events: auto; box-shadow: 0 4px 0 var(--dark); }
+#quest b { display: block; font-size: 15px; } #quest span { display: block; font-size: 12.5px; line-height: 1.25; margin-top: 2px; } #quest .bar { height: 8px; border-radius: 4px; background: #e8d8b8; margin-top: 5px; overflow: hidden; } #quest .bar i { display: block; height: 100%; background: #4fb82a; }
+#quest.done { animation: pop .4s; }
+#joy { position: absolute; left: calc(16px + var(--sal, 0px)); bottom: calc(18px + var(--sab)); width: 132px; height: 132px; border-radius: 50%; background: rgba(58,36,16,.28); border: 4px solid rgba(58,36,16,.6); pointer-events: auto; touch-action: none; }
+#knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: radial-gradient(#fff6e4, #e8c890); border: 4px solid var(--dark); }
+#btns { position: absolute; right: 12px; bottom: calc(16px + var(--sab)); display: grid; grid-template-columns: 62px 62px 96px; grid-template-rows: 62px 62px; gap: 8px; align-items: end; pointer-events: none; }
+.hb { pointer-events: auto; width: 62px; height: 62px; border-radius: 18px; border: 4px solid var(--dark); background: linear-gradient(#fff6e4, #e8c890); font-size: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; color: var(--dark); box-shadow: 0 4px 0 var(--dark); padding: 0; }
+.hb small { font-size: 10px; font-family: 'Fredoka'; font-weight: 700; margin-top: 2px; }
+.hb:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--dark); }
+#actB { grid-column: 3; grid-row: 1 / span 2; width: 96px; height: 96px; border-radius: 50%; background: radial-gradient(#9ae85a, #3f9a1a); color: #fff; font-size: 34px; }
+#actB small { font-size: 11px; color: #fff; -webkit-text-stroke: 2px var(--dark); paint-order: stroke fill; max-width: 88px; text-align: center; }
+#actB.off { filter: grayscale(1) brightness(.85); opacity: .6; }
+#actL { position: absolute; right: 12px; bottom: calc(136px + var(--sab)); max-width: 60vw; font-size: 17px; text-align: right; -webkit-text-stroke: 3px var(--dark); paint-order: stroke fill; color: #fff; pointer-events: none; }
+#buildBar { position: absolute; left: 0; right: 0; bottom: calc(170px + var(--sab)); display: none; justify-content: center; gap: 10px; pointer-events: none; }
+#hud.building #buildBar { display: flex; } #hud.building #btns, #hud.building #quest, #hud.building #actL { display: none; }
+#buildBar .btn { pointer-events: auto; font-size: 20px; padding: 10px 16px; }
+#buildInfo { position: absolute; left: 0; right: 0; top: calc(140px + var(--sat)); text-align: center; font-size: 18px; -webkit-text-stroke: 3px var(--dark); paint-order: stroke fill; color: #fff; display: none; pointer-events: none; }
+#hud.building #buildInfo { display: block; } #buildInfo.bad { color: #ff8a7a; }
+.tabs { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; margin: 6px 0; } .tabs button { font-family: 'Fredoka'; font-size: 13px; padding: 5px 9px; border-radius: 10px; border: 3px solid var(--dark); background: #fff; } .tabs button.on { background: #ffb84a; }
+.card { display: flex; gap: 8px; align-items: center; background: #fff; border: 3px solid var(--dark); border-radius: 14px; padding: 7px 9px; text-align: left; }
+.card .ico { font-size: 30px; width: 40px; text-align: center; } .card .txt { flex: 1; font-size: 13px; } .card .txt b { font-size: 16px; display: block; } .card .cost { font-size: 12.5px; color: #7a4a10; }
+.card.locked { opacity: .55; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat2 { display: flex; justify-content: space-between; font-size: 15px; border-bottom: 2px dashed #e8d0a0; padding: 4px 0; }
+.talk { display: flex; gap: 10px; align-items: flex-start; text-align: left; } .talk .face { font-size: 44px; } .talk p { font-size: 17px; margin: 2px 0; } .talk b { font-size: 18px; }
+.qrow { text-align: left; font-size: 14px; padding: 6px 8px; border-radius: 10px; background: #fff; border: 2px solid #e0c8a0; margin-bottom: 5px; } .qrow.done { opacity: .55; } .qrow.cur { border-color: #4fb82a; background: #f0ffe4; }
+.chap { text-align: left; font-size: 13px; padding: 6px 8px; border-radius: 10px; background: #fff; border: 2px solid #e0c8a0; margin-bottom: 5px; } .chap.live { border-color: #ffb84a; }
+#home { background: linear-gradient(rgba(40,20,0,0), rgba(40,20,0,0) 55%, rgba(40,20,0,.55)); }
+#logo .a { color: #ffd23f; } #logo .b { background: linear-gradient(#8ae04a, #3f9a1a); color: #fff; }
+#logo .s { font-size: 40px; }
+#homeName { font-size: 22px; text-align: center; -webkit-text-stroke: 4px var(--dark); paint-order: stroke fill; } #homeName small { display: block; font-size: 15px; color: #ffe066; -webkit-text-stroke: 3px var(--dark); }
+#mapC { width: 100%; max-width: 380px; aspect-ratio: 1; border-radius: 14px; border: 4px solid var(--dark); background: #6aa83a; }
+.swatch { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--dark); } .swatch.on { outline: 3px solid #ffb84a; }
+.row.wrap { flex-wrap: wrap; gap: 6px; }
+#sleepO { position: fixed; inset: 0; background: #0a0a20; opacity: 0; pointer-events: none; transition: opacity .6s; } #sleepO.show { opacity: 1; }
+.amount { display: flex; align-items: center; gap: 4px; } .amount button { font-family: 'Fredoka'; font-weight: 700; font-size: 14px; border: 3px solid var(--dark); border-radius: 10px; background: #ffb84a; padding: 5px 8px; } .amount button[disabled] { opacity: .45; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hud" class="hidden">
+  <button id="lvlB">1<small>LEVEL</small></button><div id="xpBar"><i></i></div>
+  <div id="res"></div>
+  <canvas id="mini" width="224" height="224"></canvas><div class="pill out" id="clockP">☀️ 8:00</div>
+  <div id="quest"></div>
+  <div id="pops"></div>
+  <div id="banner"></div>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="actL"></div>
+  <div id="btns">
+    <button class="hb" id="buildB">🔨<small>BUILD</small></button><button class="hb" id="bagB">🎒<small>BAG</small></button><button class="hb" id="actB">✋<small>LOOK</small></button>
+    <button class="hb" id="mapB">🗺️<small>MAP</small></button><button class="hb" id="menuB">☰<small>MENU</small></button>
+  </div>
+  <div id="buildInfo"></div>
+  <div id="buildBar"><button class="btn" id="rotB">↻ TURN</button><button class="btn green" id="okB">✔ BUILD</button><button class="btn" id="noB">✖</button></div>
+</div>
+<div id="home" class="screen hidden">
+  <div id="homeTop"><div class="pill out">🪙 <span id="homeCoins">0</span></div><button class="btn small" id="setB">⚙️</button></div>
+  <div id="logo"><div class="s">🏡🌾🐄</div><div class="a">APNA<br>GAON</div><div class="b">BUILD YOUR DREAM VILLAGE</div></div>
+  <div id="homeBottom">
+    <div id="homeName">APNA GAON<small>Level 1 · 12 villagers</small></div>
+    <button class="btn big green" id="playB">▶ PLAY</button>
+    <div id="homeRow"><button class="btn small" id="newB">🌱 NEW VILLAGE</button><button class="btn small" id="profB">🧑 MY PROFILE</button></div>
+    <div id="credit">BajrangVerse Studios</div>
+  </div>
+</div>
+<div id="modal" class="screen modal hidden"><div class="panel" id="modalBody"></div></div>
+<div id="flash"></div><div id="sleepO"></div>
+<div id="loading">🌾 Loading…</div>
+<div id="studio"><img src="logo.jpg" alt="BajrangVerse Studios"><div class="presents">PRESENTS</div></div>
+<script src="game.js"></script>
+</body>
+</html>

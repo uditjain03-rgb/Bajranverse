@@ -4,13 +4,14 @@ import fs from 'fs';
 import path from 'path';
 import esbuild from 'esbuild';
 import zlib from 'zlib';
-const KEEP_PEOPLE = ['pedM', 'pedF'];   // the only people files the taxi game uses (street people)
 import { protect } from './tools/protect.mjs';
 import { seal, writeK } from './tools/seal.mjs';
 const here = path.dirname(new URL(import.meta.url).pathname);
 const GAMES = {
   splash: { people: 'people-splash.bin', extra: [], music: ['bv_title', 'bv_win', 'duck', 'gameshow', 'wallpaper', 'snitch', 'carefree', 'hyperfun'], app: '../splashapp', pkg: 'com.bajrangverse.splashracer' },
-  taxi: { people: 'people-taxi.bin', extra: ['cow.glb', 'pug.glb', 'horse.glb'], music: ['bv_title', 'bv_win', 'riley', 'polka', 'monkeys', 'fuzzball', 'merry_go'], app: '../taxiapp', pkg: 'com.bajrangverse.madtaxi', lean: 1 },
+  taxi: { people: 'people-taxi.bin', extra: ['cow.glb', 'pug.glb', 'horse.glb'], music: ['bv_title', 'bv_win', 'riley', 'polka', 'monkeys', 'fuzzball', 'merry_go'], app: '../taxiapp', pkg: 'com.bajrangverse.madtaxi', lean: 1, keep: ['pedM', 'pedF'] },
+  // Apna Gaon: the village cast only (player boy/girl, Sarpanch, Ramu, Mohan), each person gzipped; no city kit
+  gaon: { people: 'people-taxi.bin', base: ['nature.glb', 'logo.jpg'], extra: ['cow.glb'], music: ['bv_title', 'bv_win', 'carefree', 'riley', 'merry_go'], app: '../gaonapp', pkg: 'com.bajrangverse.apnagaon', lean: 1, keep: ['pedM', 'pedF', 'groom', 'uncle', 'fan'], zipPeople: 1 },
 };
 for (const id of (process.argv[2] ? [process.argv[2]] : Object.keys(GAMES))) {
   const C = GAMES[id], www = path.join(here, 'www-' + id);
@@ -20,10 +21,10 @@ for (const id of (process.argv[2] ? [process.argv[2]] : Object.keys(GAMES))) {
   fs.writeFileSync(path.join(www, 'index.html'), fs.readFileSync(path.join(here, `html/${id}.html`), 'utf8').replace('/*BASE*/', css));
   const pb = fs.existsSync(path.join(here, 'assets', C.people)) ? C.people : 'people-all.bin';
   fs.copyFileSync(path.join(here, 'assets', pb), path.join(www, 'people.bin'));
-  for (const f of ['kit.glb', 'nature.glb', 'logo.jpg', ...C.extra]) fs.copyFileSync(path.join(here, 'assets', f), path.join(www, f));
+  for (const f of [...(C.base || ['kit.glb', 'nature.glb', 'logo.jpg']), ...C.extra]) fs.copyFileSync(path.join(here, 'assets', f), path.join(www, f));
   if (C.lean) {   // fast start: each person in a file of their own (only the ones a ride needs are loaded), 3D models gzipped
-    splitPeople(path.join(www, 'people.bin'), path.join(www, 'people'));
-    for (const f of ['kit.glb', 'nature.glb', ...C.extra]) { fs.writeFileSync(path.join(www, f + '.pak'), zlib.gzipSync(fs.readFileSync(path.join(www, f)), { level: 9 })); fs.rmSync(path.join(www, f)); }
+    splitPeople(path.join(www, 'people.bin'), path.join(www, 'people'), C.keep, C.zipPeople);
+    for (const f of [...(C.base || ['kit.glb', 'nature.glb']).filter(f => f.endsWith('.glb')), ...C.extra]) { fs.writeFileSync(path.join(www, f + '.pak'), zlib.gzipSync(fs.readFileSync(path.join(www, f)), { level: 9 })); fs.rmSync(path.join(www, f)); }
   }
   for (const m of C.music) fs.copyFileSync(path.join(here, 'assets/music', m + '.ogg'), path.join(www, 'music', m + '.ogg'));
   await esbuild.build({ entryPoints: [path.join(here, `src/${id}/main.js`)], bundle: true, minify: !process.env.DEV, format: 'iife', target: 'es2020', outfile: path.join(www, 'game.js'), logLevel: 'warning' });
@@ -38,7 +39,7 @@ for (const id of (process.argv[2] ? [process.argv[2]] : Object.keys(GAMES))) {
 }
 
 // people.bin → people/<id>.bin, each a complete people file holding one person (only the ones the game uses)
-function splitPeople(file, dir) {
+function splitPeople(file, dir, keep, zip) {
   const b = fs.readFileSync(file), hl = b.readUInt32LE(4), head = JSON.parse(b.subarray(8, 8 + hl).toString()), base = (8 + hl + 3) & ~3, chars = head.chars;
   fs.mkdirSync(dir, { recursive: true });
   chars.forEach((h, i) => {
@@ -46,7 +47,7 @@ function splitPeople(file, dir) {
     if (start % 4) throw new Error('people data not aligned: ' + h.id);
     const hj = Buffer.from(JSON.stringify({ chars: [{ ...h, o: h.o.map(o => o - start) }] })), nb = (8 + hj.length + 3) & ~3, out = Buffer.alloc(nb + end - start);
     b.copy(out, 0, 0, 4); out.writeUInt32LE(hj.length, 4); hj.copy(out, 8); b.copy(out, nb, base + start, base + end);
-    if (!KEEP_PEOPLE || KEEP_PEOPLE.includes(h.id)) fs.writeFileSync(path.join(dir, h.id + '.bin'), out);
+    if (!keep || keep.includes(h.id)) { if (zip) fs.writeFileSync(path.join(dir, h.id + '.bin.pak'), zlib.gzipSync(out, { level: 9 })); else fs.writeFileSync(path.join(dir, h.id + '.bin'), out); }
   });
   fs.rmSync(file);
 }

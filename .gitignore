@@ -17,3 +17,6 @@ drive-src/node_modules
 taxiapp/src/main/java/com/bajrangverse/madtaxi/K.java
 splashapp/src/main/java/com/bajrangverse/splashracer/K.java
 *.log
+
+gaonapp/src/main/assets/
+gaonapp/src/main/java/com/bajrangverse/apnagaon/K.java
