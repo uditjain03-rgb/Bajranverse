@@ -8,14 +8,14 @@ export const SAVE_VERSION = 1;
 export const PLOTS = 6;
 export const MAX_ORDERS = 3;
 // the area where buildings may be placed (world metres) and the start of the game
-export const WORLD = { x0: -68, x1: 68, z0: -62, z1: 66 };
+export const WORLD = { x0: -46, x1: 46, z0: -40, z1: 36 };
 
 export function newGame(seed = (Date.now() % 100000) + 1) {
   return {
     v: SAVE_VERSION, seed, coins: 120, xp: 0, earned: 0, inv: { wood: 2, water: 4, fodder: 2 },
     house: 0, well: 0, plots: Array.from({ length: PLOTS }, () => ({ st: 'weeds' })), animals: [], buildings: [], orders: [], nextOrderAt: 0,
     q: { i: 0, n: 0, id: 'q1' }, done: [], uid: 1, stats: { harvests: 0, orders: 0, sold: 0, built: 0 },
-    player: { x: 0, z: 76, ry: Math.PI }, name: 'Apna Gaon', avatar: { fem: 0, tint: 0xe8402a }, clock: 8 * 60, tutorial: 1,
+    player: { x: 0, z: 26, ry: Math.PI }, name: 'Apna Gaon', avatar: { fem: 0, tint: 0xe8402a }, clock: 8 * 60, tutorial: 1,
   };
 }
 // ---------------- small helpers ----------------

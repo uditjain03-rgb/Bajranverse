@@ -66,7 +66,9 @@ function vertexLit(sh) {
     .replace('#include <common>', '#include <common>\nvarying vec3 vLit; varying vec3 vSpec; uniform vec3 emissive;\n#include <emissivemap_pars_fragment>')
     .replace('reflectedLight.indirectDiffuse *= diffuseColor.rgb;', 'reflectedLight.indirectDiffuse *= diffuseColor.rgb * vLit;\n\tvec3 totalEmissiveRadiance = emissive;\n\t#include <emissivemap_fragment>\n\treflectedLight.indirectDiffuse += totalEmissiveRadiance + vSpec;');
 }
-THREE.Material.prototype.onBeforeCompile = function (sh) { if (LIT[sh.shaderType]) vertexLit(sh); sh.uniforms.uGX = U.uGX; sh.uniforms.uGY = U.uGY; sh.uniforms.uGE = this.userData.flat ? OFF : U.uGE; };
+// a game can switch the per-vertex lighting off (real per-pixel light and shadows, e.g. the village builder's close view)
+let VLIT = true; export function setVertexLit(on) { VLIT = on; }
+THREE.Material.prototype.onBeforeCompile = function (sh) { if (VLIT && LIT[sh.shaderType]) vertexLit(sh); sh.uniforms.uGX = U.uGX; sh.uniforms.uGY = U.uGY; sh.uniforms.uGE = this.userData.flat ? OFF : U.uGE; };
 THREE.Material.prototype.customProgramCacheKey = function () { return this.userData.flat ? 'f' : 'b'; };
 let B = null;
 export function setBend(n, endZ, ampX = 1, ampY = 1, start = 0) {

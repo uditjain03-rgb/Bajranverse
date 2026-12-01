@@ -48,12 +48,13 @@ preview (grid, turn, red/green check). Five villagers with daily routines (Sarpa
 Bhaiya, Masterji), 26 missions (the 10 tutorial missions, 6 fun missions and chapter 2), the 50-level roadmap, day and night, a minimap,
 local saves that are checked and repaired on load. Rules in `src/gaon/logic.js` (tested: `node --test tests/*.test.mjs`),
 data in `data.js`, the village models in `models.js`, the world in `main.js`.
-v1.1: every job is animated with a tool in hand (axe, pickaxe, sickle, watering can, bucket, seeds, hammer, pitchfork)
-and a progress ring; tap the ground to walk there or tap 📍 GO to walk to the mission; trees and houses fade when they
-hide you; a short moonlit night with lamp glows and fireflies (can be switched off in the menu); fun missions with Moti
-the dog (pet him, dig up the treasure he finds), fishing on the jetty, shaking the mango tree, catching the runaway
-chicken and gully cricket with the village kids; a dancing peacock, a kite, butterflies, birds, a cyclist and Kamla with
-her pot. Original music (`tools/gaon-music.mjs` synthesises the flute, sitar, dholak and shehnai songs).
+v1.2 (fresh approach): played by tapping like a village builder: drag to look around, pinch to zoom, tap anything and
+your character runs there (A* paths on a walking grid, `world.js`) and does the job with a real tool. A new cute cast made
+in code (`chars.js`): big-head toon villagers in kurta, dhoti, saree and pagdi with a joint skeleton (they chop, dig,
+water, sow, reap, hammer, fish, bat, dance bhangra, laugh), expressive faces, and Moti the dog, cows, goats, chickens and
+a monkey. Real per-pixel light with sun shadows, a compact village with grass and flowers. Funny events (goat raid,
+banana-thief monkey, a cow sitting on the road, a wedding baraat, a runaway chicken), speech bubbles, rewards flying into
+the counters, a pointing hand for the tutorial. Music: Kevin MacLeod (incompetech.com), CC BY 4.0.
 
 ## Build
     # node_modules: npm install (three, esbuild, javascript-obfuscator, playwright, @fontsource/fredoka)

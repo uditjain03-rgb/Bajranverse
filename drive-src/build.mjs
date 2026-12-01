@@ -11,7 +11,7 @@ const GAMES = {
   splash: { people: 'people-splash.bin', extra: [], music: ['bv_title', 'bv_win', 'duck', 'gameshow', 'wallpaper', 'snitch', 'carefree', 'hyperfun'], app: '../splashapp', pkg: 'com.bajrangverse.splashracer' },
   taxi: { people: 'people-taxi.bin', extra: ['cow.glb', 'pug.glb', 'horse.glb'], music: ['bv_title', 'bv_win', 'riley', 'polka', 'monkeys', 'fuzzball', 'merry_go'], app: '../taxiapp', pkg: 'com.bajrangverse.madtaxi', lean: 1, keep: ['pedM', 'pedF'] },
   // Apna Gaon: the village cast only (player boy/girl, Sarpanch, Ramu, Mohan), each person gzipped; no city kit
-  gaon: { people: 'people-taxi.bin', base: ['nature.glb', 'logo.jpg'], extra: ['cow.glb', 'pug.glb'], music: ['gaon_title', 'gaon_day', 'gaon_day2', 'gaon_night', 'bv_win'], app: '../gaonapp', pkg: 'com.bajrangverse.apnagaon', lean: 1, keep: ['pedM', 'pedF', 'groom', 'uncle', 'fan', 'kid'], zipPeople: 1 },
+  gaon: { people: null, base: ['nature.glb', 'logo.jpg'], extra: [], music: ['gaon_jalandhar', 'gaon_vadodora', 'gaon_lotus', 'gaon_chaos', 'gaon_duck', 'gaon_parade', 'bv_win'], app: '../gaonapp', pkg: 'com.bajrangverse.apnagaon', lean: 1, keep: [], zipPeople: 1 },
 };
 for (const id of (process.argv[2] ? [process.argv[2]] : Object.keys(GAMES))) {
   const C = GAMES[id], www = path.join(here, 'www-' + id);
@@ -19,11 +19,11 @@ for (const id of (process.argv[2] ? [process.argv[2]] : Object.keys(GAMES))) {
   for (const w of [600, 700]) fs.copyFileSync(path.join(here, `node_modules/@fontsource/fredoka/files/fredoka-latin-${w}-normal.woff2`), path.join(www, `fonts/fredoka-${w}.woff2`));
   const css = fs.readFileSync(path.join(here, 'html/base.css'), 'utf8');
   fs.writeFileSync(path.join(www, 'index.html'), fs.readFileSync(path.join(here, `html/${id}.html`), 'utf8').replace('/*BASE*/', css));
-  const pb = fs.existsSync(path.join(here, 'assets', C.people)) ? C.people : 'people-all.bin';
-  fs.copyFileSync(path.join(here, 'assets', pb), path.join(www, 'people.bin'));
+  const pb = C.people === null ? null : fs.existsSync(path.join(here, 'assets', C.people)) ? C.people : 'people-all.bin';   // null: a game with no baked people
+  if (pb) fs.copyFileSync(path.join(here, 'assets', pb), path.join(www, 'people.bin'));
   for (const f of [...(C.base || ['kit.glb', 'nature.glb', 'logo.jpg']), ...C.extra]) fs.copyFileSync(path.join(here, 'assets', f), path.join(www, f));
   if (C.lean) {   // fast start: each person in a file of their own (only the ones a ride needs are loaded), 3D models gzipped
-    splitPeople(path.join(www, 'people.bin'), path.join(www, 'people'), C.keep, C.zipPeople);
+    if (pb) splitPeople(path.join(www, 'people.bin'), path.join(www, 'people'), C.keep, C.zipPeople);
     for (const f of [...(C.base || ['kit.glb', 'nature.glb']).filter(f => f.endsWith('.glb')), ...C.extra]) { fs.writeFileSync(path.join(www, f + '.pak'), zlib.gzipSync(fs.readFileSync(path.join(www, f)), { level: 9 })); fs.rmSync(path.join(www, f)); }
   }
   for (const m of C.music) fs.copyFileSync(path.join(here, 'assets/music', m + '.ogg'), path.join(www, 'music', m + '.ogg'));
