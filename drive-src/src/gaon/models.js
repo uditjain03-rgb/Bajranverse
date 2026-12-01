@@ -52,9 +52,7 @@ export function mudHouse() {
   const o = G(), parts = [plinth(4.6, 4.2, 0.3)], wall = WALL.ochre;
   parts.push(paint(noisy(T(Bx(4.4, 2.4, 4.0, 4, 3, 4), 0, 1.5, 0), 0.04, 2), (x, y, z) => { const c = washed(wall)(x, y, z); if (Math.abs(y - 0.55) < 0.12 || Math.abs(y - 2.55) < 0.1) c.lerp(C(0xffffff), 0.85); if (y > 0.5 && y < 0.62 && Math.sin((x + z) * 8) > 0.7) c.lerp(C(0xc84a2a), 0.7); return c; }));
   door(parts, 0.5, 0.3, 2.06, 0.9, 1.75, 0x7a4a22); windowW(parts, -1.2, 1.6, 2.04, 0.6, 0.6, 0x2a8a8a);
-  parts.push(paint(T(Bx(1.9, 0.08, 0.7), 1.2, 0.5, 3.2), 0x8a5a2a)); for (const [x, z] of [[0.35, 2.9], [2.05, 2.9], [0.35, 3.5], [2.05, 3.5]]) parts.push(paint(T(Cy(0.05, 0.05, 0.45, 5), x, 0.22, z), 0x6a4022));
-  parts.push(paint(T(Bx(1.75, 0.04, 0.6), 1.2, 0.55, 3.2), (x, y, z) => (Math.sin(x * 30) * Math.sin(z * 30) > 0 ? 0xd8c8a0 : 0xb8a070)));
-  for (let i = 0; i < 3; i++) parts.push(paint(T(Cy(0.26, 0.2, 0.42, 10), -1.7 + i * 0.6, 0.5, 2.6), i === 1 ? 0xb85a2a : 0x9a4a22));
+  for (let i = 0; i < 3; i++) parts.push(paint(T(Cy(0.22, 0.17, 0.36, 10), -1.75 + i * 0.5, 0.48, 2.45), i === 1 ? 0xb85a2a : 0x9a4a22));
   o.add(bake(parts)); o.add(gableRoof(4.4, 4.0, 2.7, 1.6, thatchTex, 0.8, 0xffffff, 0.45)); return o;
 }
 // the pakka brick house: exposed brick, a white plastered front band, a flat roof with a parapet, stairs, a water tank
@@ -77,10 +75,10 @@ export function ancestralHouse(ruined) {
   // back wing and two side wings around the courtyard
   parts.push(paint(T(Bx(14, 3.4, 4, 6, 3, 2), 0, 2.15, -3.5), wc), paint(T(Bx(3.6, 3.4, 7, 2, 3, 3), -5.2, 2.15, 2.0), wc), paint(T(Bx(3.6, 3.4, 7, 2, 3, 3), 5.2, 2.15, 2.0), wc));
   // the front wall with the arched gateway
-  parts.push(paint(T(Bx(4.2, 3.0, 0.5), -1.9 - 3.3 + 3.3, 1.95, 5.3), wc)); parts.push(paint(T(Bx(4.2, 3.0, 0.5), 3.4, 1.95, 5.3), wc));
-  const arch = new THREE.TorusGeometry(1.0, 0.25, 8, 16, PI); arch.translate(0, 2.4, 5.3); parts.push(paint(arch, ruined ? 0xa89068 : 0xd89a5a));
-  for (const x of [-1.0, 1.0]) parts.push(paint(T(Bx(0.5, 2.3, 0.6), x, 1.6, 5.3), ruined ? 0xa89068 : 0xd89a5a));
-  if (!ruined) { const dg = Bx(1.5, 2.2, 0.1); dg.translate(-0.4, 1.55, 5.25); parts.push(paint(dg, (x, y) => (Math.abs(Math.sin(y * 7)) > 0.9 ? 0x4a2a10 : 0x7a4a20)), paint(T(S(0.05, 6), 0.25, 1.6, 5.33), 0xffc21a)); }
+  for (const sd of [-1, 1]) parts.push(paint(T(Bx(2.3, 3.0, 0.5), sd * 2.35, 1.95, 5.3), wc));
+  const arch = new THREE.TorusGeometry(0.95, 0.22, 8, 16, PI); arch.translate(0, 2.75, 5.3); parts.push(paint(arch, ruined ? 0xa89068 : 0xd89a5a)); parts.push(paint(T(Bx(2.4, 0.5, 0.55), 0, 3.7, 5.3), ruined ? 0xa89068 : 0xd89a5a));
+  for (const x of [-0.95, 0.95]) parts.push(paint(T(Bx(0.42, 2.4, 0.6), x, 1.65, 5.3), ruined ? 0xa89068 : 0xd89a5a));
+  if (!ruined) { const dg = Bx(1.45, 2.3, 0.1); dg.translate(0, 1.6, 5.22); parts.push(paint(dg, (x, y) => (Math.abs(Math.sin(y * 7)) > 0.9 ? 0x4a2a10 : 0x7a4a20)), paint(T(S(0.05, 6), 0.25, 1.6, 5.33), 0xffc21a)); }
   // the verandah pillars on the back wing, windows, a tulsi platform in the courtyard
   for (let i = 0; i < 5; i++) parts.push(paint(T(Cy(0.16, 0.2, 3.0, 10), -4.0 + i * 2, 1.95, -1.2), ruined && i === 3 ? 0x8a7a60 : 0xf4f0e0));
   for (const x of [-4.5, -1.5, 1.5, 4.5]) windowW(parts, x, 2.0, -1.46, 0.8, 1.0, ruined ? 0x5a5a5a : 0x1a8a6a);
@@ -251,3 +249,51 @@ export function backdrop() {
   return o;
 }
 export { palmTree };
+
+// ---------------- tools in the player's hands (each a small group; the game swings it) ----------------
+const wood = 0x8a5a2a, steel = 0xb8c0c8;
+export function tool(kind) {
+  const p = [];
+  if (kind === 'axe') { p.push(paint(T(Cy(0.03, 0.035, 0.9, 6), 0, 0.45, 0), wood), paint(T(Bx(0.05, 0.2, 0.26), 0, 0.82, 0.1), steel)); }
+  else if (kind === 'pick') { p.push(paint(T(Cy(0.03, 0.035, 0.9, 6), 0, 0.45, 0), wood), paint(T(Co(0.04, 0.32, 6), 0, 0.86, 0.17, 1, 1, 1, PI / 2), steel), paint(T(Co(0.04, 0.32, 6), 0, 0.86, -0.17, 1, 1, 1, -PI / 2), steel)); }
+  else if (kind === 'hammer') { p.push(paint(T(Cy(0.025, 0.03, 0.5, 6), 0, 0.25, 0), wood), paint(T(Bx(0.08, 0.08, 0.2), 0, 0.5, 0), 0x5a5a60)); }
+  else if (kind === 'can') { p.push(paint(T(Cy(0.14, 0.16, 0.26, 12), 0, 0.13, 0), 0x2a8a4a), paint(T(Cy(0.02, 0.03, 0.34, 6), 0, 0.2, -0.22, 1, 1, 1, -1.0), 0x2a8a4a), paint(T(To(0.1, 0.02, 4, 10, PI), 0, 0.3, 0.05, 1, 1, 1, 0, PI / 2), 0x2a8a4a)); }
+  else if (kind === 'bucket') { p.push(paint(T(Cy(0.15, 0.12, 0.26, 12), 0, 0.13, 0), 0x9aa0a8), paint(T(To(0.14, 0.012, 4, 12, PI), 0, 0.26, 0), 0x6a6a70), paint(T(Cy(0.14, 0.14, 0.01, 12), 0, 0.22, 0), 0x4aa8e0)); }
+  else if (kind === 'sickle') { p.push(paint(T(Cy(0.025, 0.03, 0.26, 6), 0, 0.13, 0), wood), paint(T(To(0.16, 0.018, 4, 12, PI * 1.1), 0, 0.38, 0.1, 1, 1, 1, 0, PI / 2), steel)); }
+  else if (kind === 'seeds') { p.push(paint(T(S(0.16, 10), 0, 0.12, 0, 1, 1.15, 0.9), 0xd8c08a), paint(T(Cy(0.06, 0.1, 0.1, 8), 0, 0.3, 0), 0xc8a870)); }
+  else if (kind === 'rod') { p.push(paint(T(Cy(0.012, 0.025, 2.6, 5), 0, 1.3, 0), 0x6a4a2a), paint(T(Cy(0.04, 0.04, 0.06, 8), 0, 0.3, 0.04, 1, 1, 1, PI / 2), 0x3a3a3e)); }
+  else if (kind === 'fork') { p.push(paint(T(Cy(0.025, 0.03, 1.0, 6), 0, 0.5, 0), wood)); for (const x of [-0.06, 0, 0.06]) p.push(paint(T(Cy(0.008, 0.012, 0.22, 4), x, 1.1, 0), steel)); p.push(paint(T(S(0.12, 8), 0, 1.15, 0, 1, 0.6, 1), 0xd8b058)); }
+  const o = G(); o.add(bake(p, MAT.gloss)); return o;
+}
+// ---------------- fun things ----------------
+// a big mango tree full of mangoes (userData.mangoes: the fruit, shown or hidden)
+export function mangoTree() {
+  seed = 41; const parts = [paint(noisy(T(Cy(0.35, 0.55, 3.6, 10, false), 0, 1.8, 0), 0.06, 3), 0x6a4a32)], leaves = [];
+  for (let i = 0; i < 9; i++) { const a = i / 9 * PI * 2, r = i ? rnd(1.6, 2.6) : 0; leaves.push(paint(noisy(T(new THREE.IcosahedronGeometry(rnd(1.6, 2.2), 2), Math.cos(a) * r, 4.4 + rnd(0, 1.4) + (i ? 0 : 1), Math.sin(a) * r, 1, 0.8, 1), 0.25, 1.2, i), (x, y, z, nx, ny) => mix(0x1e5a1a, 0x4a9a2a, sstep(-0.4, 0.8, ny) * 0.8 + n3(x, y, z) * 0.3))); }
+  const o = G(); o.add(bake(parts)); o.add(bake(leaves));
+  const mg = []; for (let i = 0; i < 12; i++) { const a = i / 12 * PI * 2 + rnd(-0.2, 0.2), r = rnd(2.5, 3.2), m = bake([paint(T(S(0.16, 10), 0, 0, 0, 0.85, 1.15, 0.85), (x, y) => mix(0x8ac83a, 0xffb21a, sstep(-0.1, 0.12, y))), paint(T(Cy(0.01, 0.01, 0.1, 4), 0, 0.2, 0), 0x3a5a1a)], MAT.gloss); m.position.set(Math.cos(a) * r, rnd(2.9, 3.7), Math.sin(a) * r); m.scale.setScalar(1.3); o.add(m); mg.push(m); }
+  o.userData.mangoes = mg; return o;
+}
+export function mango() { return bake([paint(T(S(0.16, 10), 0, 0, 0, 0.85, 1.15, 0.85), (x, y) => mix(0x8ac83a, 0xffb21a, sstep(-0.1, 0.12, y)))], MAT.gloss); }
+export function fish(col = 0xb8c8d8) { const g = new THREE.SphereGeometry(0.18, 10, 8); g.scale(0.6, 0.9, 2.2); const parts = [paint(g, (x, y) => mix(0xf4f4f4, col, sstep(-0.1, 0.1, y)))]; parts.push(paint(T(Co(0.14, 0.2, 4), 0, 0, 0.45, 0.3, 1, 1, PI / 2), col)); return bake(parts, MAT.gloss); }
+// the peacock: blue body, a long green train that fans open into the famous dance (userData.fan: 0 … 1)
+export function peacock() {
+  const o = G(), body = [paint(T(S(0.25, 12), 0, 0.55, 0, 1, 1.1, 1.5), 0x1a4ab8), paint(T(Cy(0.05, 0.08, 0.5, 8), 0, 0.85, -0.25, 1, 1, 1, 0.4), 0x1a5ad8), paint(T(S(0.09, 10), 0, 1.1, -0.38), 0x1a5ad8), paint(T(Co(0.025, 0.1, 6), 0, 1.1, -0.5, 1, 1, 1, -PI / 2), 0xd8c8a0)];
+  for (let i = 0; i < 3; i++) body.push(paint(T(Cy(0.004, 0.004, 0.16, 3), (i - 1) * 0.03, 1.24, -0.38), 0x1a3a8a), paint(T(S(0.018, 5), (i - 1) * 0.03, 1.32, -0.38), 0x1a5ad8));
+  for (const sd of [-1, 1]) body.push(paint(T(Cy(0.015, 0.015, 0.5, 4), sd * 0.08, 0.25, 0), 0x8a7a6a));
+  o.add(bake(body, MAT.gloss));
+  const fan = G(); fan.position.set(0, 0.6, 0.3); o.add(fan); const feathers = [];
+  for (let i = 0; i < 17; i++) { const f = G(), p = []; p.push(paint(T(Cy(0.008, 0.012, 1.4, 3), 0, 0.7, 0), 0x6a8a2a)); p.push(paint(T(S(0.09, 8), 0, 1.35, 0, 1, 1.3, 0.3), 0x2a8a4a), paint(T(S(0.05, 8), 0, 1.35, -0.02, 1, 1.2, 0.3), 0x1a4ab8), paint(T(S(0.025, 6), 0, 1.35, -0.035, 1, 1, 0.3), 0x0a1a3a)); f.add(bake(p, MAT.gloss)); f.userData.a = (i / 16 - 0.5) * 2.6; fan.add(f); feathers.push(f); }
+  o.userData = { fan: 0, feathers, set(k) { for (const f of feathers) { f.rotation.set(-PI / 2 + k * (PI / 2 - 0.15), 0, f.userData.a * k * 0.95 + f.userData.a * 0.05, 'YXZ'); } } }; o.userData.set(0); return o;
+}
+export function kite(col = 0xff3a6a) { const s = new THREE.Shape(); s.moveTo(0, 0.7); s.lineTo(0.5, 0); s.lineTo(0, -0.7); s.lineTo(-0.5, 0); s.lineTo(0, 0.7); const g = new THREE.ShapeGeometry(s); const o = G(); o.add(bake([paint(g, (x, y) => (x * y > 0 ? col : 0xffd23f)), paint(T(Cy(0.01, 0.01, 1.4, 3), 0, 0, 0.01), 0x6a4a2a)], MAT.two)); const tail = []; for (let i = 0; i < 5; i++) tail.push(paint(T(Bx(0.12, 0.08, 0.01), 0, -0.8 - i * 0.22, 0, 1, 1, 1, 0, 0, i % 2 ? 0.4 : -0.4), i % 2 ? 0xffffff : col)); o.add(bake(tail, MAT.two)); return o; }
+export function jetty() { const p = [paint(T(Bx(2.2, 0.15, 6), 0, 0.45, 0), (x, y, z) => mix(0x8a5a2a, 0xa8703a, 0.5 + 0.5 * Math.sin(z * 6)))]; for (const z of [-2.6, 0, 2.6]) for (const x of [-1, 1]) p.push(paint(T(Cy(0.08, 0.08, 1.2, 6), x, 0.1, z), 0x5a3a1a)); const o = G(); o.add(bake(p)); return o; }
+export function stumps() { const p = []; for (const x of [-0.12, 0, 0.12]) p.push(paint(T(Cy(0.02, 0.02, 0.7, 5), x, 0.35, 0), 0xf4e8c8)); p.push(paint(T(Bx(0.3, 0.02, 0.03), 0, 0.71, 0), 0xf4e8c8)); const o = G(); o.add(bake(p)); return o; }
+export function bat() { return bake([paint(T(Bx(0.1, 0.55, 0.03), 0, 0.42, 0), 0xe8d0a0), paint(T(Cy(0.02, 0.02, 0.3, 5), 0, 0.0, 0), 0x2a2a30)], MAT.gloss); }
+// bamboo scaffolding around a building going up
+export function scaffold(w, d, h) { const p = []; for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.push(paint(T(Cy(0.05, 0.05, h + 0.6, 5), sx * w / 2, (h + 0.6) / 2, sz * d / 2), 0xc8a860)); for (let y = 1; y < h; y += 1.3) { p.push(paint(T(Cy(0.04, 0.04, w, 5), 0, y, d / 2, 1, 1, 1, 0, 0, PI / 2), 0xb89850), paint(T(Cy(0.04, 0.04, w, 5), 0, y, -d / 2, 1, 1, 1, 0, 0, PI / 2), 0xb89850), paint(T(Cy(0.04, 0.04, d, 5), w / 2, y, 0, 1, 1, 1, PI / 2), 0xb89850), paint(T(Cy(0.04, 0.04, d, 5), -w / 2, y, 0, 1, 1, 1, PI / 2), 0xb89850)); } const o = G(); o.add(bake(p)); return o; }
+// a soft glow (night lamps): an additive sprite
+const glowTex = canvasTex(64, 64, (c, w) => { const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); g.addColorStop(0, 'rgba(255,230,160,1)'); g.addColorStop(0.35, 'rgba(255,200,110,.45)'); g.addColorStop(1, 'rgba(255,180,90,0)'); c.fillStyle = g; c.fillRect(0, 0, w, w); });
+export function glow(size = 3, col = 0xffe0a0) { const m = new THREE.SpriteMaterial({ map: glowTex, color: col, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }); m.userData.flat = true; const s = new THREE.Sprite(m); s.scale.setScalar(size); return s; }
+export function poolLight(r = 3) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 20), new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd890, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.55 })); m.rotation.x = -PI / 2; m.position.y = 0.08; return m; }
+export function butterfly(col) { const o = G(), wings = []; for (const sd of [-1, 1]) { const w = G(), g = new THREE.CircleGeometry(0.13, 8); g.translate(sd * 0.12, 0, 0); g.rotateX(-PI / 2); w.add(bake([paint(g, col)], MAT.two)); o.add(w); wings.push(w); } o.userData.wings = wings; return o; }

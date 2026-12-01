@@ -66,6 +66,15 @@ test('quests: progress from real events, rewards paid once, chain continues', ()
   L.clearPlot(s, 0); assert.equal(L.quest(s).id, 'q4'); L.plant(s, 0, 'wheat', T0); assert.equal(L.quest(s).id, 'q5');
   L.water(s, 0, T0); L.harvest(s, 0, T0 + 60000); assert.equal(L.quest(s).id, 'q6');
 });
+test('fun: fish, mangoes, cricket runs count for their missions', () => {
+  const s = L.newGame(5); s.done = QUESTS.slice(0, 10).map(q => q.id); s.q = { i: 10, n: 0, id: 'f1' };
+  L.event(s, 'pet'); assert.equal(L.quest(s).id, 'f2'); L.found(s, 'fish', { fish: 1 }); L.found(s, 'fish', { fish: 1 }); assert.equal(L.count(s, 'fish'), 2); assert.equal(L.quest(s).id, 'f3');
+  L.found(s, 'mango', { mango: 3 }); assert.equal(s.q.n, 3); L.found(s, 'mango', { mango: 2 }); assert.equal(L.quest(s).id, 'q11');
+  const c = s.coins; L.cricket(s, 4); assert.equal(s.coins, c + 12);
+});
+test('a save from before new missions were added lands on the right mission', () => {
+  const old = { v: 1, done: QUESTS.slice(0, 10).map(q => q.id), q: { i: 10, n: 0 } }; const s = L.deserialize(old); assert.equal(L.quest(s).id, 'f1');
+});
 test('orders: appear after the kirana quest, need the goods, pay once', () => {
   const s = L.newGame(5); assert.equal(L.refreshOrders(s, T0), 0);
   s.q.i = 8; s.xp = 10000; assert.equal(L.refreshOrders(s, T0), 1); L.refreshOrders(s, T0 + 30000); L.refreshOrders(s, T0 + 60000); L.refreshOrders(s, T0 + 90000); assert.equal(s.orders.length, L.MAX_ORDERS);
@@ -77,6 +86,6 @@ test('saves: round trip, damaged and hostile saves are repaired', () => {
   assert.deepEqual(L.deserialize(L.serialize(s)), s);
   assert.equal(L.deserialize('{oops').coins, L.newGame().coins); assert.equal(L.deserialize(null).q.i, 0);
   const evil = L.deserialize({ v: 1, coins: -50, inv: { wheat: -3, gold: 9, wood: 'x' }, buildings: [{ id: 'castle', x: 1, z: 1 }, { id: 'kirana', x: NaN, z: 0 }], plots: [{ st: 'planted', crop: 'banana' }], q: { i: 999 } });
-  assert.equal(evil.coins, 0); assert.equal(evil.inv.wheat, undefined); assert.equal(evil.inv.gold, undefined); assert.equal(evil.buildings.length, 0); assert.equal(evil.plots[0].st, 'weeds'); assert.equal(evil.q.i, QUESTS.length);
+  assert.equal(evil.coins, 0); assert.equal(evil.inv.wheat, undefined); assert.equal(evil.inv.gold, undefined); assert.equal(evil.buildings.length, 0); assert.equal(evil.plots[0].st, 'weeds'); assert.equal(evil.q.i, 0, 'the first mission not done');
   assert.equal(L.deserialize({ v: 99, coins: 5 }).coins, L.newGame().coins, 'unknown newer version starts safely');
 });

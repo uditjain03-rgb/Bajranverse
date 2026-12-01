@@ -14,6 +14,8 @@ export const ITEMS = {
   milk: { name: 'Milk', ico: '🥛', kind: 'product', sell: 20, info: 'Fresh milk from your cows and buffaloes.' },
   eggs: { name: 'Eggs', ico: '🥚', kind: 'product', sell: 9, info: 'Eggs from your chickens.' },
   paneer: { name: 'Paneer', ico: '🧀', kind: 'product', sell: 60, info: 'Made at the dairy from 2 milk.' },
+  fish: { name: 'Fish', ico: '🐟', kind: 'product', sell: 22, info: 'Fresh from the village pond. Go fishing at the jetty!' },
+  mango: { name: 'Mango', ico: '🥭', kind: 'crop', sell: 12, info: 'Sweet mangoes. Shake the big mango tree to get them.' },
 };
 // ---------------- crops ----------------
 // grow: seconds from watering to harvest (it keeps growing while the game is closed); stages: seedling, young, grown, ready
@@ -71,6 +73,9 @@ export const ORDER_POOL = [
   { npc: 'ramu', item: 'eggs', min: 2, max: 4, text: 'My grandchildren love anda bhurji!' },
   { npc: 'masterji', item: 'wheat', min: 3, max: 5, text: 'For the school kitchen: wheat for rotis.' },
   { npc: 'sarpanch', item: 'stone', min: 5, max: 8, text: 'The village lane has potholes. We need stone.' },
+  { npc: 'masterji', item: 'mango', min: 3, max: 6, text: 'The children want mangoes after school!' },
+  { npc: 'shanti', item: 'fish', min: 1, max: 3, text: 'Fish curry tonight! Can you catch some for me?' },
+  { npc: 'mohan', item: 'mango', min: 4, max: 8, text: 'Mango season! My customers want the sweetest ones.' },
 ];
 // ---------------- quests ----------------
 // each objective listens for one game event: { ev, id?, n } (n times). giver: who gives the quest; hint: where to go
@@ -85,11 +90,17 @@ export const QUESTS = [
   { id: 'q8', title: 'Open a Kirana Shop', giver: 'mohan', text: 'A real shop would help the whole village. Build a Kirana Shop!', goal: { ev: 'build', id: 'kirana', n: 1 }, hint: 'Tap BUILD and place a Kirana Shop.', target: null, reward: { coins: 80, xp: 40 } },
   { id: 'q9', title: 'Help a Neighbour', giver: 'shanti', text: 'Villagers need things. Complete one villager order.', goal: { ev: 'order', n: 1 }, hint: 'Talk to a villager with a ❗ and bring what they ask for.', target: 'order', reward: { coins: 100, xp: 40 } },
   { id: 'q10', title: 'A New Family', giver: 'sarpanch', text: 'A family wants to move to our village. Build them a house!', goal: { ev: 'build', id: 'house', n: 1 }, hint: 'Tap BUILD and place a Mud House or a Brick House.', target: null, reward: { coins: 150, xp: 60 } },
-  // chapter 2 – Growing Village (playable after the tutorial)
+  // chapter 2 – Growing Village (playable after the tutorial), with the fun of village life
+  { id: 'f1', title: 'Meet Moti', giver: 'ramu', text: 'A friendly dog has been following you around! Give him a pat. His name is Moti.', goal: { ev: 'pet', n: 1 }, hint: 'Walk up to Moti the dog and pet him.', target: 'dog', reward: { coins: 40, xp: 20 } },
+  { id: 'f2', title: 'Gone Fishing', giver: 'ramu', text: 'The pond is full of fish. Take a rod from the jetty and catch two!', goal: { ev: 'fish', n: 2 }, hint: 'Go to the jetty on the pond, cast, and PULL when the float dips!', target: 'jetty', reward: { coins: 80, xp: 40 } },
+  { id: 'f3', title: 'Mango Season', giver: 'masterji', text: 'The big mango tree by your house is full of ripe mangoes. Shake it and collect 5!', goal: { ev: 'mango', n: 5 }, hint: 'Shake the mango tree next to your house.', target: 'mango', reward: { coins: 60, xp: 30 } },
   { id: 'q11', title: 'Chickens in the Yard', giver: 'shanti', text: 'Buy a chicken at the animal pen and feed it.', goal: { ev: 'buyAnimal', id: 'chicken', n: 1 }, hint: 'Go to the animal pen next to your house.', target: 'pen', reward: { coins: 60, xp: 30 } },
   { id: 'q12', title: 'Grow More Crops', giver: 'ramu', text: 'Harvest 3 crops of any kind.', goal: { ev: 'harvest', n: 3 }, hint: 'Plant, water and harvest in your fields.', target: 'plot', reward: { coins: 120, xp: 50 } },
+  { id: 'f4', title: 'The Runaway Chicken', giver: 'shanti', text: 'Oh no, one of my chickens escaped! Please catch it before it reaches the fields!', goal: { ev: 'chicken', n: 1 }, hint: 'Chase the runaway chicken and grab it.', target: 'chicken', reward: { coins: 90, xp: 40 } },
   { id: 'q13', title: 'Our First Cow', giver: 'shanti', text: 'A cow gives fresh milk every day. Buy one!', goal: { ev: 'buyAnimal', id: 'cow', n: 1 }, hint: 'Buy a cow at the animal pen (level 3).', target: 'pen', reward: { coins: 100, xp: 50 } },
   { id: 'q14', title: 'Fresh Milk', giver: 'shanti', text: 'Feed your animals and collect 3 milk.', goal: { ev: 'collect', id: 'milk', n: 3 }, hint: 'Feed a cow, wait, then collect milk.', target: 'pen', reward: { coins: 120, xp: 50 } },
+  { id: 'f5', title: 'Treasure Hunt', giver: 'sarpanch', text: 'Moti has a great nose! When he barks at a sparkling spot, dig there for treasure.', goal: { ev: 'treasure', n: 2 }, hint: 'Follow Moti when he barks, then dig at the sparkle.', target: 'treasure', reward: { coins: 150, xp: 60 } },
+  { id: 'f6', title: 'Gully Cricket', giver: 'masterji', text: 'The children are playing cricket by the pond. Bat for them and score 12 runs!', goal: { ev: 'cricket', n: 12 }, hint: 'Go to the cricket ground and tap HIT when the ball reaches you.', target: 'cricket', reward: { coins: 120, xp: 60 } },
   { id: 'q15', title: 'Five Happy Customers', giver: 'mohan', text: 'Complete 5 villager orders.', goal: { ev: 'order', n: 5 }, hint: 'Look for villagers with a ❗.', target: 'order', reward: { coins: 250, xp: 80 } },
   { id: 'q16', title: 'Build the Dairy', giver: 'shanti', text: 'With a dairy we can make paneer from milk!', goal: { ev: 'build', id: 'dairy', n: 1 }, hint: 'Tap BUILD → Production → Dairy.', target: null, reward: { coins: 200, xp: 80 } },
   { id: 'q17', title: 'A School for Our Children', giver: 'masterji', text: 'The children study under a tree. Build them a school!', goal: { ev: 'build', id: 'school', n: 1 }, hint: 'Tap BUILD → Public → Primary School.', target: null, reward: { coins: 300, xp: 120 } },

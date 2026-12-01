@@ -45,9 +45,15 @@ village well, chop wood and break stone, clear 6 fields and grow wheat, rice, mu
 while the game is closed), keep cows, buffaloes and chickens, sell at Mohan's stall or your kirana shop, fill villagers'
 orders, and build homes, a kirana shop, a dairy (paneer), a school, the panchayat and decorations with a placement
 preview (grid, turn, red/green check). Five villagers with daily routines (Sarpanch Ji, Ramu Kaka, Shanti Didi, Mohan
-Bhaiya, Masterji), 20 missions (the 10 tutorial missions + chapter 2), the 50-level roadmap, day and night, a minimap,
+Bhaiya, Masterji), 26 missions (the 10 tutorial missions, 6 fun missions and chapter 2), the 50-level roadmap, day and night, a minimap,
 local saves that are checked and repaired on load. Rules in `src/gaon/logic.js` (tested: `node --test tests/*.test.mjs`),
 data in `data.js`, the village models in `models.js`, the world in `main.js`.
+v1.1: every job is animated with a tool in hand (axe, pickaxe, sickle, watering can, bucket, seeds, hammer, pitchfork)
+and a progress ring; tap the ground to walk there or tap 📍 GO to walk to the mission; trees and houses fade when they
+hide you; a short moonlit night with lamp glows and fireflies (can be switched off in the menu); fun missions with Moti
+the dog (pet him, dig up the treasure he finds), fishing on the jetty, shaking the mango tree, catching the runaway
+chicken and gully cricket with the village kids; a dancing peacock, a kite, butterflies, birds, a cyclist and Kamla with
+her pot. Original music (`tools/gaon-music.mjs` synthesises the flute, sitar, dholak and shehnai songs).
 
 ## Build
     # node_modules: npm install (three, esbuild, javascript-obfuscator, playwright, @fontsource/fredoka)

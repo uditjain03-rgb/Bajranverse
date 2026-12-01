@@ -14,7 +14,7 @@ export function newGame(seed = (Date.now() % 100000) + 1) {
   return {
     v: SAVE_VERSION, seed, coins: 120, xp: 0, earned: 0, inv: { wood: 2, water: 4, fodder: 2 },
     house: 0, well: 0, plots: Array.from({ length: PLOTS }, () => ({ st: 'weeds' })), animals: [], buildings: [], orders: [], nextOrderAt: 0,
-    q: { i: 0, n: 0 }, done: [], uid: 1, stats: { harvests: 0, orders: 0, sold: 0, built: 0 },
+    q: { i: 0, n: 0, id: 'q1' }, done: [], uid: 1, stats: { harvests: 0, orders: 0, sold: 0, built: 0 },
     player: { x: 0, z: 76, ry: Math.PI }, name: 'Apna Gaon', avatar: { fem: 0, tint: 0xe8402a }, clock: 8 * 60, tutorial: 1,
   };
 }
@@ -45,7 +45,7 @@ export function emit(s, ev, id, n, out) {
   if (g.id && g.id !== id) return;
   if (ev === 'population') s.q.n = population(s); else if (ev === 'earn') s.q.n = s.earned; else s.q.n += n || 1;
   if (s.q.n >= g.n) {
-    s.done.push(Q.id); s.q = { i: s.q.i + 1, n: 0 };
+    s.done.push(Q.id); s.q = { i: s.q.i + 1, n: 0, id: (QUESTS[s.q.i + 1] || {}).id || '' };
     out.events.push({ t: 'quest', quest: Q });
     for (const k in Q.reward) give(s, k, Q.reward[k], out);
     const N = quest(s); if (N) { if (N.goal.ev === 'population' || N.goal.ev === 'earn') emit(s, N.goal.ev, null, 0, out); if (N.goal.ev === 'build' && N.goal.id && (s.buildings.some(b => b.id === N.goal.id) || (N.goal.id === 'house' && s.buildings.some(b => isHome(b.id))))) emit(s, 'build', N.goal.id, 1, out); }
@@ -55,6 +55,9 @@ export function event(s, ev, id, n = 1) { const out = res(); emit(s, ev, id, n, 
 
 // ---------------- gathering ----------------
 export function gather(s, item, n) { if (!ITEMS[item] || n <= 0) return fail('Nothing here'); const out = res(); give(s, item, n, out); addXp(s, 2, out); return out; }
+// something found or caught (fish, mangoes, treasure, the runaway chicken): items and/or coins, and its quest event
+export function found(s, ev, items = {}, xp = 5) { const out = res(); for (const k in items) if ((k === 'coins' || ITEMS[k]) && items[k] > 0) give(s, k, Math.floor(items[k]), out); addXp(s, xp, out); emit(s, ev, null, ev === 'mango' ? (items.mango || 1) : ev === 'fish' ? 1 : 1, out); return out; }
+export function cricket(s, runs) { const out = res(); runs = okInt(runs); if (runs) give(s, 'coins', runs * 3, out); addXp(s, 4 + runs, out); emit(s, 'cricket', null, runs, out); return out; }
 
 // ---------------- repairs ----------------
 export function repair(s, what) {
@@ -135,7 +138,7 @@ export function makePaneer(s) {
 export function refreshOrders(s, now) {
   let added = 0; if (!s.done.includes('q8') && s.q.i < 8) return added;   // orders start once the kirana quest is reached
   while (s.orders.length < MAX_ORDERS && now >= s.nextOrderAt) {
-    const busy = new Set(s.orders.map(o => o.npc)), pool = ORDER_POOL.filter(o => !busy.has(o.npc) && (o.item !== 'milk' || s.animals.some(a => a.kind !== 'chicken')) && (o.item !== 'eggs' || s.animals.some(a => a.kind === 'chicken')) && (!CROPS[o.item] || CROPS[o.item].level <= level(s)));
+    const busy = new Set(s.orders.map(o => o.npc)), pool = ORDER_POOL.filter(o => !busy.has(o.npc) && (o.item !== 'fish' || s.done.includes('f2')) && (o.item !== 'mango' || s.done.includes('f3')) && (o.item !== 'milk' || s.animals.some(a => a.kind !== 'chicken')) && (o.item !== 'eggs' || s.animals.some(a => a.kind === 'chicken')) && (!CROPS[o.item] || CROPS[o.item].level <= level(s)));
     if (!pool.length) break;
     const P = pool[Math.floor(R(s) * pool.length)], n = P.min + Math.floor(R(s) * (P.max - P.min + 1));
     s.orders.push({ uid: s.uid++, npc: P.npc, item: P.item, n, reward: Math.ceil(n * (ITEMS[P.item].sell || 5) * 1.6) + 10, text: P.text });
@@ -191,8 +194,10 @@ export function deserialize(json) {
   if (Array.isArray(d.buildings)) s.buildings = d.buildings.filter(b => b && BUILDINGS[b.id] && Number.isFinite(b.x) && Number.isFinite(b.z)).map(b => ({ uid: okInt(b.uid, 1), id: b.id, x: b.x, z: b.z, rot: okInt(b.rot) % 4 }));
   if (Array.isArray(d.orders)) s.orders = d.orders.filter(o => o && ITEMS[o.item] && o.npc).slice(0, MAX_ORDERS).map(o => ({ uid: okInt(o.uid, 1), npc: String(o.npc), item: o.item, n: Math.max(1, okInt(o.n, 1)), reward: okInt(o.reward, 10), text: String(o.text || '') }));
   s.nextOrderAt = okInt(d.nextOrderAt);
-  if (d.q && Number.isFinite(d.q.i)) s.q = { i: Math.min(QUESTS.length, okInt(d.q.i)), n: okInt(d.q.n) };
   if (Array.isArray(d.done)) s.done = d.done.filter(id => QUESTS.some(q => q.id === id));
+  // the current mission is the first one not done (missions added in an update slot in by themselves); its progress is
+  // kept when the save was on that same mission
+  { const i = QUESTS.findIndex(q => !s.done.includes(q.id)), idx = i < 0 ? QUESTS.length : i, cur = QUESTS[idx], was = d.q && (d.q.id || (QUESTS[okInt(d.q.i)] || {}).id); s.q = { i: idx, n: cur && was === cur.id ? okInt(d.q.n) : 0, id: cur ? cur.id : '' }; }
   const maxUid = Math.max(0, ...s.animals.map(a => a.uid), ...s.buildings.map(b => b.uid), ...s.orders.map(o => o.uid)); s.uid = Math.max(okInt(d.uid, 1), maxUid + 1);
   if (d.stats) for (const k in s.stats) s.stats[k] = okInt(d.stats[k]);
   if (d.player && Number.isFinite(d.player.x) && Number.isFinite(d.player.z)) s.player = { x: Math.max(-90, Math.min(90, d.player.x)), z: Math.max(-90, Math.min(90, d.player.z)), ry: Number.isFinite(d.player.ry) ? d.player.ry : 0 };

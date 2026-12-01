@@ -20,6 +20,14 @@ html, body { background: #7ab84a; }
 #quest { position: absolute; left: 10px; top: calc(78px + var(--sat)); width: min(64vw, 300px); background: rgba(255,246,228,.94); color: var(--dark); border: 4px solid var(--dark); border-radius: 16px; padding: 7px 10px; pointer-events: auto; box-shadow: 0 4px 0 var(--dark); }
 #quest b { display: block; font-size: 15px; } #quest span { display: block; font-size: 12.5px; line-height: 1.25; margin-top: 2px; } #quest .bar { height: 8px; border-radius: 4px; background: #e8d8b8; margin-top: 5px; overflow: hidden; } #quest .bar i { display: block; height: 100%; background: #4fb82a; }
 #quest.done { animation: pop .4s; }
+#goB { position: absolute; right: 36px; top: calc(160px + var(--sat)); width: 56px; height: 56px; border-radius: 50%; border: 4px solid var(--dark); background: radial-gradient(#ffe066, #ff9a1a); font: 700 12px Fredoka, sans-serif; color: var(--dark); pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; box-shadow: 0 4px 0 var(--dark); }
+#goB b { font-size: 22px; } #goB.on { background: radial-gradient(#9ae85a, #3f9a1a); color: #fff; } #goB.hide { display: none; }
+#hud.building #goB, #hud.mini #goB, #hud.mini #quest, #hud.mini #actL { display: none; }
+#ring { position: absolute; left: 50%; top: 34%; width: 74px; height: 74px; margin-left: -37px; border-radius: 50%; display: none; pointer-events: none; background: conic-gradient(#ffd23f var(--k, 0%), rgba(58,36,16,.35) 0); border: 4px solid var(--dark); }
+#ring::after { content: attr(data-i); position: absolute; inset: 7px; border-radius: 50%; background: #fff6e4; display: flex; align-items: center; justify-content: center; font-size: 30px; }
+#ring.show { display: block; }
+#tapM { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); background: rgba(255,246,228,.95); border: 4px solid var(--dark); border-radius: 14px; padding: 6px 14px; font: 700 18px Fredoka, sans-serif; color: var(--dark); display: none; pointer-events: none; text-align: center; }
+#tapM.show { display: block; }
 #joy { position: absolute; left: calc(16px + var(--sal, 0px)); bottom: calc(18px + var(--sab)); width: 132px; height: 132px; border-radius: 50%; background: rgba(58,36,16,.28); border: 4px solid rgba(58,36,16,.6); pointer-events: auto; touch-action: none; }
 #knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: radial-gradient(#fff6e4, #e8c890); border: 4px solid var(--dark); }
 #btns { position: absolute; right: 12px; bottom: calc(16px + var(--sab)); display: grid; grid-template-columns: 62px 62px 96px; grid-template-rows: 62px 62px; gap: 8px; align-items: end; pointer-events: none; }
@@ -29,6 +37,8 @@ html, body { background: #7ab84a; }
 #actB { grid-column: 3; grid-row: 1 / span 2; width: 96px; height: 96px; border-radius: 50%; background: radial-gradient(#9ae85a, #3f9a1a); color: #fff; font-size: 34px; }
 #actB small { font-size: 11px; color: #fff; -webkit-text-stroke: 2px var(--dark); paint-order: stroke fill; max-width: 88px; text-align: center; }
 #actB.off { filter: grayscale(1) brightness(.85); opacity: .6; }
+#actB.hot { background: radial-gradient(#ffd23f, #ff5a1a); animation: pulse .5s infinite alternate; }
+@keyframes pulse { to { transform: scale(1.12); } }
 #actL { position: absolute; right: 12px; bottom: calc(136px + var(--sab)); max-width: 60vw; font-size: 17px; text-align: right; -webkit-text-stroke: 3px var(--dark); paint-order: stroke fill; color: #fff; pointer-events: none; }
 #buildBar { position: absolute; left: 0; right: 0; bottom: calc(170px + var(--sab)); display: none; justify-content: center; gap: 10px; pointer-events: none; }
 #hud.building #buildBar { display: flex; } #hud.building #btns, #hud.building #quest, #hud.building #actL { display: none; }
@@ -61,7 +71,7 @@ html, body { background: #7ab84a; }
   <button id="lvlB">1<small>LEVEL</small></button><div id="xpBar"><i></i></div>
   <div id="res"></div>
   <canvas id="mini" width="224" height="224"></canvas><div class="pill out" id="clockP">☀️ 8:00</div>
-  <div id="quest"></div>
+  <div id="quest"></div><button id="goB" class="hide"><b>📍</b>GO</button><div id="ring"></div><div id="tapM"></div>
   <div id="pops"></div>
   <div id="banner"></div>
   <div id="joy"><div id="knob"></div></div>
