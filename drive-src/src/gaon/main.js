@@ -927,7 +927,7 @@ function startRace() {
   if (aiTractor) aiTractor.obj.visible = false; const z0 = 74, lanes = [z0 - 3, z0, z0 + 3], x0 = FUN.race.x + 6, x1 = x0 + 150;
   const carts = lanes.map((z, i) => { const c = V.bullockCart(() => A.animal('bull', [0xf4f0e8, 0x8a5a3a, 0x3a3a3a][i])); Object.assign(c, { x: x0, z, ry: PI / 2, speed: 0, steer: 0, me: i === 1, pow: 2.4 + i * 0.15, name: ['Sukha', 'You', 'Bittu'][i] }); c.obj.position.set(c.x, 0, z); c.obj.rotation.y = PI / 2; scene.add(c.obj); return c; });
   const mine = carts[1]; me.stop(); hold(me, null); let t = -3, bar = 0, dir = 1, boost = 0, done = false, place = 0;
-  startMini({ label: 'CHABUK!', cam(P2, Lk) { const f = mine; P2.set(f.x - 9, 4.2, f.z + 6.5); Lk.set(f.x + 6, 1, f.z); },
+  startMini({ label: 'CHABUK!', cam(P2, Lk) { const f = mine; P2.set(f.x - 11, 7.5, f.z + 10); Lk.set(f.x + 8, 0.8, f.z - 1); },
     tap() { if (t < 0 || done) return; const good = bar > 0.62 && bar < 0.86; if (good) { boost = 1.6; sfx('whoosh'); popText(pick(['CHAL BHOLA! 🐂', 'TEZ! 💨', 'SHABASH! 🔥']), _p.set(mine.x, 3, mine.z), '#ffe066', 22, 0.6); } else { mine.speed *= 0.75; sfx('bonk'); popText('Bulls are angry! 😤', _p.set(mine.x, 3, mine.z), '#ffffff', 18, 0.6); } },
     update(dt) { t += dt; bar += dir * dt * 1.3; if (bar > 1) { bar = 1; dir = -1; } if (bar < 0) { bar = 0; dir = 1; } boost = Math.max(0, boost - dt);
       if (t < 0) { gameMsg(`🐂 Get ready… <b>${Math.ceil(-t)}</b>`); if (Math.abs(t + 0.02) < dt) sfx('go'); }
