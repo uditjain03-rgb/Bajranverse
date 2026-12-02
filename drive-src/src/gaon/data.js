@@ -112,6 +112,15 @@ export const QUESTS = [
   { id: 'q19', title: 'A Growing Village', giver: 'sarpanch', text: 'Grow the village to 30 people.', goal: { ev: 'population', n: 30 }, hint: 'Build more houses.', target: null, reward: { coins: 500, xp: 200 } },
   { id: 'q20', title: 'Prosperous Farmer', giver: 'ramu', text: 'Earn 5,000 coins in total.', goal: { ev: 'earn', n: 5000 }, hint: 'Farm, sell, fill orders and make paneer.', target: null, reward: { coins: 500, xp: 200 } },
 ];
+// the missions in short chapters: one chapter at a time on screen
+export const QUEST_CH = [
+  { title: 'Ghar Wapsi · Coming Home', ico: '🏠', ids: ['q1', 'q2', 'q3', 'q4', 'q5'] },
+  { title: 'The Tractor and the Well', ico: '🚜', ids: ['s1', 'q6', 'q7', 's2'] },
+  { title: 'Helping the Village', ico: '🤝', ids: ['q8', 'q9', 'q10', 'f1', 'f2'] },
+  { title: 'Mangoes, Hens and Harvests', ico: '🐔', ids: ['f3', 'q11', 'q12', 'f4'] },
+  { title: 'The Dairy Farmer', ico: '🐄', ids: ['q13', 'q14', 's3', 's4', 'f5', 'f6'] },
+  { title: 'A Growing Village', ico: '🏫', ids: ['q15', 'q16', 'q17', 'q18', 'q19', 'q20'] },
+];
 // ---------------- the roadmap: 10 chapters, 50 levels (one persistent village) ----------------
 export const CHAPTERS = [
   { n: 1, title: 'A New Beginning', levels: '1–5', missions: 'Arrive, repair the house, clear the farm, plant wheat, fix the well, build a house', live: true },

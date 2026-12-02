@@ -11,7 +11,7 @@ const GAMES = {
   splash: { people: 'people-splash.bin', extra: [], music: ['bv_title', 'bv_win', 'duck', 'gameshow', 'wallpaper', 'snitch', 'carefree', 'hyperfun'], app: '../splashapp', pkg: 'com.bajrangverse.splashracer' },
   taxi: { people: 'people-taxi.bin', extra: ['cow.glb', 'pug.glb', 'horse.glb'], music: ['bv_title', 'bv_win', 'riley', 'polka', 'monkeys', 'fuzzball', 'merry_go'], app: '../taxiapp', pkg: 'com.bajrangverse.madtaxi', lean: 1, keep: ['pedM', 'pedF'] },
   // Apna Gaon: the village cast only (player boy/girl, Sarpanch, Ramu, Mohan), each person gzipped; no city kit
-  gaon: { people: null, base: ['nature.glb', 'logo.jpg'], extra: [], music: ['gaon_jalandhar', 'gaon_vadodora', 'gaon_lotus', 'gaon_chaos', 'gaon_duck', 'gaon_parade', 'bv_win'], app: '../gaonapp', pkg: 'com.bajrangverse.apnagaon', lean: 1, keep: [], zipPeople: 1 },
+  gaon: { people: null, base: ['nature.glb', 'logo.jpg'], extra: [], music: ['bv_title', 'carefree', 'riley', 'merry_go', 'bv_win'], app: '../gaonapp', pkg: 'com.bajrangverse.apnagaon', lean: 1, keep: [], zipPeople: 1 },
 };
 for (const id of (process.argv[2] ? [process.argv[2]] : Object.keys(GAMES))) {
   const C = GAMES[id], www = path.join(here, 'www-' + id);

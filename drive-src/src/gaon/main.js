@@ -13,7 +13,7 @@ import { setKits } from '../common/track.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { makePrefs, openModal, closeModal, modalOpen, onAdDone, adReady, rewardAd, vibrate, settingsPanel } from '../common/ui.js';
 import * as L from './logic.js';
-import { ITEMS, CROPS, ANIMALS, BUILDINGS, BUILD_CATS, REPAIRS, NPCS, QUESTS, CHAPTERS, PEN_SIZE, xpFor } from './data.js';
+import { ITEMS, CROPS, ANIMALS, BUILDINGS, BUILD_CATS, REPAIRS, NPCS, QUESTS, QUEST_CH, CHAPTERS, PEN_SIZE, xpFor } from './data.js';
 import * as M from './models.js';
 import * as C from './chars.js';
 import * as H from './humans.js';
@@ -25,7 +25,7 @@ flatBend(); setVertexLit(false);
 const PF = makePrefs('apnagaon_v1', { game: null, set: { sound: true, music: true, vib: true, hi: true } });
 let S = L.deserialize(PF.game);
 setQuality(PF.set.hi ? 2 : 0); Audio.setMuted(!PF.set.sound);
-Music.config({ title: 'gaon_jalandhar', day: 'gaon_vadodora', chill: 'gaon_lotus', chaos: 'gaon_chaos', duck: 'gaon_duck', parade: 'gaon_parade', win: 'bv_win' }, { gaon_jalandhar: 0.75, gaon_vadodora: 0.55, gaon_lotus: 0.6, gaon_chaos: 0.6, gaon_duck: 0.65, gaon_parade: 0.7, bv_win: 0.85 });
+Music.config({ title: 'bv_title', day: 'carefree', day2: 'riley', chill: 'riley', chaos: 'merry_go', duck: 'merry_go', parade: 'merry_go', win: 'bv_win' }, { bv_title: 0.9, carefree: 0.6, riley: 0.55, merry_go: 0.6, bv_win: 0.9 });
 let curMusic = '', musicBase = 'day';
 const music = n => { if (!PF.set.music || !n) { Music.stop(); curMusic = ''; return; } Audio.resume(); if (n === curMusic) return; curMusic = n; Music.play(n); };
 const sfx = (n, d, a) => { if (PF.set.sound) Audio.sfx(n, d, a); };
@@ -38,8 +38,8 @@ const G = { state: 'load', t: 0, grow: [], mini: null, ev: null, evT: 60, leavin
 function save() { if (!me) return; S.player.x = me.x; S.player.z = me.z; S.player.ry = me.ry; PF.game = JSON.parse(L.serialize(S)); PF.save(); }
 
 // ---------------- light: warm afternoon sun with soft shadows ----------------
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMappingExposure = 1.0;
-hemi.color.set(0xdcecff); hemi.groundColor.set(0x8a8060); hemi.intensity = 1.05; sun.color.set(0xfff0d8); sun.intensity = 2.3; sun.castShadow = true; rim.intensity = 0.3;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMappingExposure = 1.18;
+hemi.color.set(0xeef6ff); hemi.groundColor.set(0xb8b090); hemi.intensity = 1.7; sun.color.set(0xfff4e0); sun.intensity = 2.6; sun.shadow.intensity = 0.6; sun.castShadow = true; rim.intensity = 0.3;
 function shadowSize() { const s = PF.set.hi ? 2048 : 1024; sun.shadow.mapSize.set(s, s); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
 shadowSize(); Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 120 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
 const lamb = new Map();
@@ -55,6 +55,12 @@ const rot = (w, d, ry) => Math.abs(Math.sin(ry)) > 0.7 ? [d, w] : [w, d];
 let sky = null, pondWater = null, gateObj = null, mangoFruit = [];
 const TREES = {}, treeSpots = {};
 function treeAt(kind, x, z, s = 1, block = true) { (treeSpots[kind] = treeSpots[kind] || []).push([x, z, s]); if (block) { colliders.push({ x, z, r: 0.5 * s }); BLOCKED.push(around(x, z, 3, 3, 'A tree is here')); } }
+function groundY(x, z) {
+  const c = LAY.chaupal; if (Math.hypot(x - c.x, z - c.z) < 8.2) return 0.25;
+  const j = LAY.jetty; if (Math.abs(x - j.x) < 1.2 && Math.abs(z - j.z) < 3.1) return 0.53;
+  for (const [fx, fz] of LAY.fields) { const w = LAY.fieldW / 2, d = LAY.fieldD / 2, ax = Math.abs(x - fx), az = Math.abs(z - fz); if (ax < w + 0.8 && az < d + 0.8 && (ax > w || az > d)) return 0.3; }
+  return 0;
+}
 const freeAt = (x, z, m) => !BLOCKED.some(b => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m);
 const freeRect = (x, z, w, d, m = 0.3) => !BLOCKED.some(b => x + w / 2 + m > b.x0 && x - w / 2 - m < b.x1 && z + d / 2 + m > b.z0 && z - d / 2 - m < b.z1);
 function buildVillage() {
@@ -204,7 +210,7 @@ class Walker {
   go(x, z, cb, run = false) { this.path = findPath(this.x, this.z, x, z); this.cb = cb || null; this.run = run; }
   stop() { this.path = []; this.cb = null; }
   face(x, z, dt, k = 10) { this.ry = dampA(this.ry, Math.atan2(x - this.x, z - this.z), k, dt); }
-  update(dt) { let mv = false; if (this.path.length) { const [tx, tz] = this.path[0], dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz), sp = this.run ? this.speed : this.speed * 0.45; if (d < 0.25) { this.path.shift(); if (!this.path.length) { const cb = this.cb; this.cb = null; if (cb) cb(); } } else { const st = Math.min(d, sp * dt); this.x += dx / d * st; this.z += dz / d * st; this.ry = dampA(this.ry, Math.atan2(dx, dz), 10, dt); mv = true; } } this.moving = mv; this.a.obj.position.set(this.x, this.y, this.z); this.a.obj.rotation.y = this.ry; }
+  update(dt) { let mv = false; if (this.path.length) { const [tx, tz] = this.path[0], dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz), sp = this.run ? this.speed : this.speed * 0.45; if (d < 0.25) { this.path.shift(); if (!this.path.length) { const cb = this.cb; this.cb = null; if (cb) cb(); } } else { const st = Math.min(d, sp * dt); this.x += dx / d * st; this.z += dz / d * st; this.ry = dampA(this.ry, Math.atan2(dx, dz), 10, dt); mv = true; } } this.moving = mv; if (!this.fixY) this.y += (groundY(this.x, this.z) - this.y) * Math.min(1, dt * 14); this.a.obj.position.set(this.x, this.y, this.z); this.a.obj.rotation.y = this.ry; }
 }
 let me = null, moti = null; const npcs = [], extras = [], herd = new Map();
 const tools = {}; function toolObj(k) { const t = C.tool(k); t.userData.kind = k; return t; }
@@ -283,9 +289,9 @@ function updateMango(dt) { if ((G.mangoT = (G.mangoT || 0) - dt) <= 0) { G.mango
 const VEH = []; let veh = null, bullSrc = null;
 function makeVehicles() {
   const g = LAY.garage;
-  const tr = V.tractor(0xc8202a); Object.assign(tr, { x: g.tractor[0], z: g.tractor[1], ry: PI, speed: 0, steer: 0, name: '🚜 Tractor', impl: null, implObj: null, lowered: false, crop: 'wheat' }); scene.add(tr.obj); VEH.push(tr); setImpl(tr, 'plough');
-  const hv = V.harvester(0x2a8a3a); Object.assign(hv, { x: g.x - 4, z: g.z - 1, ry: PI, speed: 0, steer: 0, name: '🌾 Combine Harvester' }); scene.add(hv.obj); VEH.push(hv);
-  const ct = V.bullockCart(() => A.animal('bull', 0xf4f0e8)); Object.assign(ct, { x: g.cart[0] + 4, z: g.cart[1], ry: PI, speed: 0, steer: 0, name: '🐂 Bullock Cart' }); scene.add(ct.obj); VEH.push(ct);
+  const tr = V.tractor(0xc8202a); Object.assign(tr, { max: 6, acc: 3, turn: 1.15, x: g.tractor[0], z: g.tractor[1], ry: PI, speed: 0, steer: 0, name: '🚜 Tractor', impl: null, implObj: null, lowered: false, crop: 'wheat' }); scene.add(tr.obj); VEH.push(tr); setImpl(tr, 'plough');
+  const hv = V.harvester(0x2a8a3a); Object.assign(hv, { max: 4.5, turn: 0.95, x: g.x - 4, z: g.z - 1, ry: PI, speed: 0, steer: 0, name: '🌾 Combine Harvester' }); scene.add(hv.obj); VEH.push(hv);
+  const ct = V.bullockCart(() => A.animal('bull', 0xf4f0e8)); Object.assign(ct, { turn: 1, x: g.cart[0] + 4, z: g.cart[1], ry: PI, speed: 0, steer: 0, name: '🐂 Bullock Cart' }); scene.add(ct.obj); VEH.push(ct);
   for (const v of VEH) { v.obj.position.set(v.x, 0, v.z); v.obj.rotation.y = v.ry; }
   // a village tractor with a trolley drives up and down the pakka road
   const ai = V.tractor(0x2a5ad8); const tl = V.trolley(0xe8a020); tl.position.copy(ai.hitch.position); ai.obj.add(tl); for (let i = 0; i < 4; i++) { const s = strawStack(0.9, 0.9); s.position.set((i % 2 - 0.5) * 0.9, 0.2, -1.6 - Math.floor(i / 2) * 1.1); tl.userData.load.add(s); } Object.assign(ai, { x: -90, z: 64.5, ry: PI / 2, speed: 5, steer: 0, ai: 1 }); scene.add(ai.obj); aiTractor = ai;
@@ -294,30 +300,33 @@ let aiTractor = null;
 const IMPL = { plough: V.plough, seeder: V.seeder, trolley: () => V.trolley(0x2a6ab0) };
 function setImpl(v, k) { if (v.implObj) v.obj.remove(v.implObj); v.impl = k; v.implObj = k ? IMPL[k]() : null; if (v.implObj) { v.implObj.position.copy(v.hitch.position); v.implObj.traverse(q => { if (q.isMesh) q.castShadow = true; }); v.obj.add(v.implObj); } v.lowered = false; }
 function enterVeh(v) { if (G.mini || build) return; cancelJobs(); closeBubble(); veh = v; me.stop(); hold(me, null); me.a.play('drive'); $('hud').classList.add('driving'); camS.dist = v.kind === 'harvester' ? 14 : 11; camS.pitch = 0.42; camS.yaw = v.ry + PI; sfx(v.kind === 'cart' ? 'moo' : 'pop'); if (v.kind !== 'cart') sfx('gateGood', 0.1); toolBtn(); rebuildGrid(); say(me, v.kind === 'cart' ? 'Chal Bhola, chal Shera! 🐂' : 'Vroom vroom! 🚜', 1.6); }
-function exitVeh() { if (!veh) return; const v = veh; v.speed = 0; veh = null; $('hud').classList.remove('driving'); $('workBar').classList.remove('show'); let x = v.x + Math.cos(v.ry) * (v.wid / 2 + 1), z = v.z - Math.sin(v.ry) * (v.wid / 2 + 1); for (let i = 0; i < 12 && !walkable(x, z); i++) { const a = i / 12 * PI * 2; x = v.x + Math.cos(a) * (v.wid / 2 + 1.6); z = v.z + Math.sin(a) * (v.wid / 2 + 1.6); } me.x = x; me.z = z; me.y = 0; me.ry = v.ry; camS.dist = 7; camS.pitch = 0.36; me.a.play('idle'); rebuildGrid(); }
+function exitVeh() { if (!veh) return; const v = veh; v.auto = null; $('autoB').classList.remove('on'); v.speed = 0; veh = null; $('hud').classList.remove('driving'); $('workBar').classList.remove('show'); let x = v.x + Math.cos(v.ry) * (v.wid / 2 + 1), z = v.z - Math.sin(v.ry) * (v.wid / 2 + 1); for (let i = 0; i < 12 && !walkable(x, z); i++) { const a = i / 12 * PI * 2; x = v.x + Math.cos(a) * (v.wid / 2 + 1.6); z = v.z + Math.sin(a) * (v.wid / 2 + 1.6); } me.x = x; me.z = z; me.y = 0; me.ry = v.ry; camS.dist = 9; camS.pitch = 0.5; me.a.play('idle'); rebuildGrid(); }
 function toolBtn() { const b = $('toolB'), v = veh; if (!v) return; const has = v.kind === 'tractor' && v.impl && v.impl !== 'trolley'; b.style.display = has ? '' : 'none'; if (has) { b.innerHTML = v.lowered ? `⬆️<small>RAISE</small>` : `⬇️<small>LOWER ${v.impl === 'plough' ? 'PLOUGH' : 'SEEDER'}</small>`; b.classList.toggle('on', v.lowered); } }
 $('toolB').onclick = () => { if (!veh) return; veh.lowered = !veh.lowered; sfx('pop'); toolBtn(); if (veh.lowered) say(me, veh.impl === 'plough' ? 'Ab jutaai shuru! 🚜' : 'Beej daal rahe hain! 🌱', 1.4); };
 $('exitB').onclick = () => { sfx('pop'); exitVeh(); };
+$('autoB').onclick = () => { sfx('pop'); if (!veh) return; if (veh.auto) stopAuto(veh, 'AUTO off'); else autoStart(veh); };
 const DRV = { steer: 0, gas: 0, brake: 0 };
-{ const W = $('wheel'); let id = null, x0 = 0; W.addEventListener('pointerdown', e => { id = e.pointerId; W.setPointerCapture(id); x0 = e.clientX; }); W.addEventListener('pointermove', e => { if (e.pointerId !== id) return; DRV.steer = clamp((e.clientX - x0) / 60, -1, 1); W.style.transform = `rotate(${DRV.steer * 110}deg)`; }); const up = e => { if (e.pointerId !== id) return; id = null; DRV.steer = 0; W.style.transform = ''; }; W.addEventListener('pointerup', up); W.addEventListener('pointercancel', up);
+{ for (const [el, d] of [[$('steerL'), 1], [$('steerR'), -1]]) { el.addEventListener('pointerdown', e => { e.preventDefault(); el.setPointerCapture(e.pointerId); DRV.steer = d; el.classList.add('on'); }); const off = () => { if (DRV.steer === d) DRV.steer = 0; el.classList.remove('on'); }; el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); }
   for (const [el, k] of [[$('gas'), 'gas'], [$('brake'), 'brake']]) { el.addEventListener('pointerdown', e => { e.preventDefault(); el.setPointerCapture(e.pointerId); DRV[k] = 1; el.classList.add('on'); }); const off = () => { DRV[k] = 0; el.classList.remove('on'); }; el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); } }
 function vehBlocked(v, x, z) { for (const k of [-1, 0, 1]) { const px = x + Math.sin(v.ry) * k * v.len * 0.4, pz = z + Math.cos(v.ry) * k * v.len * 0.4; if (px < BOUND.x0 + 1 || px > BOUND.x1 - 1 || pz < BOUND.z0 + 1 || pz > BOUND.z1 - 1) return true; for (const c of colliders) { if (c.r !== undefined) { if (Math.hypot(px - c.x, pz - c.z) < c.r + v.wid * 0.4) return true; } else if (px > c.x0 - v.wid * 0.4 && px < c.x1 + v.wid * 0.4 && pz > c.z0 - v.wid * 0.4 && pz < c.z1 + v.wid * 0.4) return true; } for (const r of buildingRects()) if (px > r.x0 - 0.8 && px < r.x1 + 0.8 && pz > r.z0 - 0.8 && pz < r.z1 + 0.8) return true; } return false; }
 function updateVehicles(dt) {
   if (aiTractor) { const a = aiTractor; a.x += Math.sin(a.ry) * a.speed * dt; if (a.x > 92 && a.ry > 0) a.ry = -PI / 2; if (a.x < -92 && a.ry < 0) a.ry = PI / 2; a.z = a.ry > 0 ? 64.5 : 67.5; for (const w of a.wheels) w.w.rotation.x += a.speed * dt / w.r; a.obj.position.set(a.x, 0, a.z); a.obj.rotation.y = a.ry; if (Math.hypot(a.x - me.x, a.z - me.z) < 30 && Math.random() < dt * 0.3) sfx('horn'); }
   for (const v of VEH) if (v.bulls && v !== veh) for (const b of v.bulls) { b.play('idle'); b.update(dt); }
   if (!veh) return; const v = veh, k = keys;
-  const gas = Math.max(DRV.gas, k.arrowup || k.w ? 1 : 0), brake = Math.max(DRV.brake, k.arrowdown || k.s ? 1 : 0), st = DRV.steer || ((k.arrowleft || k.a ? 1 : 0) - (k.arrowright || k.d ? 1 : 0)) * -1;
-  const ox = v.x, oz = v.z, ory = v.ry; V.drive(v, dt, gas, brake, -st);
-  if (vehBlocked(v, v.x, v.z)) { v.x = ox; v.z = oz; v.ry = ory; v.speed = -v.speed * 0.25; v.obj.position.set(v.x, 0, v.z); v.obj.rotation.y = v.ry; if (!v.bumpT || G.t - v.bumpT > 1) { v.bumpT = G.t; sfx('crash', 0, null); E.shake = 0.2; vib(30); } }
+  let gas = Math.max(DRV.gas, k.arrowup || k.w ? 1 : 0), brake = Math.max(DRV.brake, k.arrowdown || k.s ? 1 : 0), st = DRV.steer || (k.arrowleft || k.a ? 1 : 0) - (k.arrowright || k.d ? 1 : 0);
+  if (v.auto && (gas || brake || st)) { if (G.t - v.auto.t0 > 0.6) stopAuto(v, '✋ You took the wheel'); }
+  if (v.auto) { const c = autoDrive(v, dt); if (c) { gas = c.gas; brake = c.brake; st = c.steer; } }
+  const ox = v.x, oz = v.z, ory = v.ry; V.drive(v, dt, gas, brake, st);
+  if (vehBlocked(v, v.x, v.z)) { v.x = ox; v.z = oz; v.ry = ory; v.speed = -v.speed * 0.25; v.obj.position.set(v.x, 0, v.z); v.obj.rotation.y = v.ry; if (v.auto) v.auto.bump = (v.auto.bump || 0) + 1; else if (!v.bumpT || G.t - v.bumpT > 1) { v.bumpT = G.t; sfx('crash', 0, null); E.shake = 0.2; vib(30); } }
   // the driver sits in the seat
   v.seat.getWorldPosition(_p); me.x = _p.x; me.z = _p.z; me.y = _p.y - 0.55; me.ry = v.ry; me.a.obj.position.set(_p.x, me.y, _p.z); me.a.obj.rotation.y = v.ry; me.a.play('drive');
-  $('speedo').innerHTML = `${Math.round(Math.abs(v.speed) * 3.6)}<small>km/h${v.kind === 'tractor' && v.impl ? ' · ' + (v.impl === 'plough' ? '🚜 plough' : v.impl === 'seeder' ? '🌱 ' + CROPS[v.crop].name : '🛒 trolley') : ''}</small>`;
+  $('speedo').innerHTML = `${Math.round(Math.abs(v.speed) * 3.6)}<small>${v.auto ? '🧭 AUTO · ' : ''}km/h${v.kind === 'tractor' && v.impl ? ' · ' + (v.impl === 'plough' ? '🚜 plough' : v.impl === 'seeder' ? '🌱 ' + CROPS[v.crop].name : '🛒 trolley') : ''}</small>`;
   if (v.kind !== 'cart' && Math.abs(v.speed) > 0.3 && Math.random() < dt * 8) puff(_p.set(v.x - Math.sin(v.ry) * 0.5 + 0.3, 2.6, v.z - Math.cos(v.ry) * 0.5), 1, 0x6a6a6a, { size: 0.5, speed: 0.6, life: 1, grav: -1.2 });
   if (Math.abs(v.speed) > 1 && Math.random() < dt * 6) puff(_p.set(v.x - Math.sin(v.ry) * v.len / 2, 0.3, v.z - Math.cos(v.ry) * v.len / 2), 1, 0xc8b090, { size: 0.9, speed: 0.8, life: 1, grav: -0.3 });
   // field work: the plough or seed drill behind the tractor, the harvester's header in front
-  let wk = null; if (v.kind === 'tractor' && v.lowered && (v.impl === 'plough' || v.impl === 'seeder')) wk = [v.impl, -2.4, 2.4]; if (v.kind === 'harvester') wk = ['harvest', 2.8, 4.2];
+  let wk = null; if (v.kind === 'tractor' && v.lowered && (v.impl === 'plough' || v.impl === 'seeder')) wk = [v.impl, -2.4, 3.4]; if (v.kind === 'harvester') wk = ['harvest', 2.8, 4.6];
   if (v.implObj && v.impl !== 'trolley') v.implObj.position.y = v.hitch.position.y + (v.lowered ? -0.35 : 0);
-  const wb = $('workBar'); if (wk && Math.abs(v.speed) > 0.4) { const px = v.x + Math.sin(v.ry) * wk[1], pz = v.z + Math.cos(v.ry) * wk[1], F = fieldAt(px, pz); if (F) { workField(F, wk[0], px, pz, wk[2]); v.working = true; if (F.work === wk[0]) { wb.innerHTML = `${wk[0] === 'plough' ? '🚜 Ploughing' : wk[0] === 'seeder' ? '🌱 Sowing ' + CROPS[v.crop].name : '🌾 Harvesting'} · Field ${F.i + 1}<div class="bar"><i style="width:${Math.round((F.prog || 0) / 0.82 * 100)}%"></i></div>`; wb.classList.add('show'); } } else v.working = false; } else { v.working = false; if (!wk) wb.classList.remove('show'); }
+  const wb = $('workBar'); if (wk && Math.abs(v.speed) > 0.4) { const px = v.x + Math.sin(v.ry) * wk[1], pz = v.z + Math.cos(v.ry) * wk[1], F = fieldAt(px, pz); if (F && (!v.auto || v.auto.F === F)) { workField(F, wk[0], px, pz, wk[2]); v.working = true; if (F.work === wk[0]) { wb.innerHTML = `${wk[0] === 'plough' ? '🚜 Ploughing' : wk[0] === 'seeder' ? '🌱 Sowing ' + CROPS[v.crop].name : '🌾 Harvesting'} · Field ${F.i + 1}<div class="bar"><i style="width:${Math.round((F.prog || 0) / 0.82 * 100)}%"></i></div>`; wb.classList.add('show'); } } else v.working = false; } else { v.working = false; if (!wk) wb.classList.remove('show'); }
 }
 
 // ---------------- what you can tap or walk up to ----------------
@@ -395,7 +404,7 @@ function updateNear() {
 }
 
 // ---------------- camera: behind your farmer (it turns as you walk); drag to look around, pinch to zoom ----------------
-const camS = { yaw: PI, pitch: 0.36, dist: 7, look: 0 };
+const camS = { yaw: PI, pitch: 0.5, dist: 9, look: 0 };
 const camP = new THREE.Vector3(0, 30, 80), camL = new THREE.Vector3();
 function camera(dt) {
   let tx, ty, tz, lx, ly, lz, k = 6;
@@ -404,8 +413,8 @@ function camera(dt) {
   else if (build) { lx = build.x; ly = 0; lz = build.z; tx = lx + Math.sin(camS.yaw) * 20; ty = 22; tz = lz + Math.cos(camS.yaw) * 20; k = 5; }
   else {
     const f = veh || me, h = veh ? 2.2 : 1.5; camS.look -= dt;
-    if (camS.look <= 0 && ((veh && Math.abs(veh.speed) > 0.5) || (!veh && me.moving))) camS.yaw = dampA(camS.yaw, f.ry + PI, veh ? 2.2 : 1.6, dt);
-    lx = f.x; ly = h; lz = f.z; let d = camS.dist; const cp = Math.cos(camS.pitch), sp = Math.sin(camS.pitch);
+    if (camS.look <= 0 && veh && Math.abs(veh.speed) > 0.5) camS.yaw = dampA(camS.yaw, f.ry + PI, 2.2, dt);
+    lx = f.x; ly = h + (veh ? 0 : me.y || 0); lz = f.z; let d = camS.dist; const cp = Math.cos(camS.pitch), sp = Math.sin(camS.pitch);
     const roofAt = (x, z) => ROOFS.find(r => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1), mine = roofAt(lx, lz);
     for (let s = d; s > 2.5; s -= 0.5) { const x = lx + Math.sin(camS.yaw) * cp * s, z = lz + Math.cos(camS.yaw) * cp * s, y = h + sp * s, r = roofAt(x, z); d = s; if ((walkable(x, z) || veh) && (!r || r === mine || y < r.h - 0.5 || y > r.h + 1.2)) break; }
     tx = lx + Math.sin(camS.yaw) * cp * d; ty = h + sp * d; tz = lz + Math.cos(camS.yaw) * cp * d; k = 10;
@@ -452,11 +461,11 @@ function updateMe(dt) {
   if (l > 0.15) {
     if (me.path.length || job) { cancelJobs(); me.stop(); }
     const fx = -Math.sin(camS.yaw), fz = -Math.cos(camS.yaw), rx = Math.cos(camS.yaw), rz = -Math.sin(camS.yaw), dx = fx * -jy + rx * jx, dz = fz * -jy + rz * jx, dl = Math.hypot(dx, dz) || 1;
-    me.ry = dampA(me.ry, Math.atan2(dx, dz), 12, dt); const sp = l > 0.85 ? 6.5 : l > 0.45 ? 3.6 : 1.8;
+    me.ry = dampA(me.ry, Math.atan2(dx, dz), 12, dt); const sp = l > 0.6 ? 5.6 : 2.4;
     const nx = me.x + dx / dl * sp * dt, nz = me.z + dz / dl * sp * dt; if (walkable(nx, nz)) { me.x = nx; me.z = nz; } else if (walkable(nx, me.z)) me.x = nx; else if (walkable(me.x, nz)) me.z = nz;
-    me.moving = true; me.a.obj.position.set(me.x, 0, me.z); me.a.obj.rotation.y = me.ry; me.a.play(sp > 6 ? 'run' : sp > 3 ? 'jog' : 'walk');
+    me.moving = true; me.y += (groundY(me.x, me.z) - me.y) * Math.min(1, dt * 14); me.a.obj.position.set(me.x, me.y, me.z); me.a.obj.rotation.y = me.ry; me.a.play(sp > 5 ? 'run' : 'walk');
   } else {
-    updateJob(dt); me.speed = me.path.length && Math.hypot(me.path[me.path.length - 1][0] - me.x, me.path[me.path.length - 1][1] - me.z) > 12 ? 6.5 : 4.2; me.run = true; me.update(dt);
+    updateJob(dt); me.speed = me.path.length && Math.hypot(me.path[me.path.length - 1][0] - me.x, me.path[me.path.length - 1][1] - me.z) > 10 ? 6 : 4.2; me.run = true; me.update(dt);
     if (!job || !job.go) { if (me.moving) me.a.play(me.speed > 6 ? 'run' : 'jog'); else if (me.cheer > 0) { me.cheer -= dt; me.a.play('dance'); } else if (['run', 'jog', 'walk'].includes(me.a.clip)) me.a.play('idle'); }
   }
   me.a.update(dt);
@@ -699,9 +708,12 @@ function openBag() {
 }
 function progressText() { const Qc = L.quest(S); if (!Qc) return ''; const g = Qc.goal; return g.ev === 'earn' ? `${Math.min(S.earned, g.n)}/${g.n}` : g.ev === 'population' ? `${L.population(S)}/${g.n}` : `${Math.min(S.q.n, g.n)}/${g.n}`; }
 function openMissions() {
-  const done = new Set(S.done), Qc = L.quest(S);
-  openModal(`<h2>📜 Missions</h2>${QUESTS.map(q => `<div class="qrow ${done.has(q.id) ? 'done' : Qc && q.id === Qc.id ? 'cur' : ''}">${done.has(q.id) ? '✅' : Qc && q.id === Qc.id ? '👉' : '🔒'} <b>${q.title}</b>${Qc && q.id === Qc.id ? `<br>${q.text}<br><i>${q.hint}</i> (${progressText()})<br>Reward: ${rewardText(q.reward)}` : ''}</div>`).join('')}
-    <h3>THE ROAD TO A DREAM VILLAGE · 10 CHAPTERS, 50 LEVELS</h3>${CHAPTERS.map(c => `<div class="chap ${c.live ? 'live' : ''}"><b>${c.n}. ${c.title}</b> · Levels ${c.levels}${c.live ? '' : ' · <i>coming in an update</i>'}<br>${c.missions}</div>`).join('')}<div class="row"><button class="btn" id="cB">DONE</button></div>`);
+  const done = new Set(S.done), Qc = L.quest(S), cur = Qc ? QUEST_CH.findIndex(c => c.ids.includes(Qc.id)) : QUEST_CH.length;
+  const C2 = QUEST_CH[cur], qs = id => QUESTS.find(q => q.id === id);
+  openModal(`<h2>📜 Missions</h2>${C2 ? `<h3>${C2.ico} CHAPTER ${cur + 1}: ${C2.title.toUpperCase()}</h3>${C2.ids.map(id => { const q = qs(id), on = Qc && id === Qc.id; return `<div class="qrow ${done.has(id) ? 'done' : on ? 'cur' : ''}">${done.has(id) ? '✅' : on ? '👉' : '⬜'} <b>${q.title}</b>${on ? `<br>${q.text}<br>Reward: ${rewardText(q.reward)} (${progressText()})` : ''}</div>`; }).join('')}` : '<p>🏆 Every chapter is done!</p>'}
+    <h3>ALL CHAPTERS</h3>${QUEST_CH.map((c, i) => `<div class="chap ${i === cur ? 'live' : ''}">${i < cur ? '✅' : i === cur ? '👉' : '🔒'} <b>${i + 1}. ${c.title}</b> · ${c.ids.length} missions</div>`).join('')}
+    <div class="row"><button class="btn green" id="gB">▶ DO THE NEXT STEP</button></div><div class="row"><button class="btn small" id="cB">CLOSE</button></div>`);
+  $('gB').onclick = () => { sfx('pop'); closeModal(); const st = guideStep(); if (st.go) st.go(); };
   $('cB').onclick = () => { sfx('pop'); closeModal(); };
 }
 function openMenu() {
@@ -719,7 +731,7 @@ function openProfile(back) {
   document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { keep(); S.avatar.tint = +b.dataset.t; if (me) makePlayer(); sfx('pop'); save(); openProfile(back); });
   $('cB').onclick = () => { keep(); save(); if (me) syncWorld(); sfx('pop'); closeModal(); refreshHome(); if (back) back(); };
 }
-function settings() { settingsPanel(PF, 'Apna Gaon', 'Game, village and machines: BajrangVerse Studios · Village people, animals and plants: Quaternius (CC0) · Textures and trees: Poly Haven (CC0)<br>Music: "Vadodora", "Lotus", "Jalandhar", "Sergio\'s Magic Dustbin", "Fluffing a Duck", "Meatball Parade" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0', k => { if (k === 'music') { curMusic = ''; if (PF.set.music) music(G.state === 'home' ? 'title' : musicBase); else Music.stop(); } if (k === 'hi') { setQuality(PF.set.hi ? 2 : 0); shadowSize(); } }); }
+function settings() { settingsPanel(PF, 'Apna Gaon', 'Game, village and machines: BajrangVerse Studios · Village people, animals and plants: Quaternius (CC0) · Textures and trees: Poly Haven (CC0)<br>Music: "Carefree", "Life of Riley", "Merry Go" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0', k => { if (k === 'music') { curMusic = ''; if (PF.set.music) music(G.state === 'home' ? 'title' : musicBase); else Music.stop(); } if (k === 'hi') { setQuality(PF.set.hi ? 2 : 0); shadowSize(); } }); }
 
 // ---------------- building mode ----------------
 let build = null;
@@ -768,6 +780,110 @@ function relocateBuildings() {
   S.buildings = out;
 }
 
+// ---------------- the guide: always ONE clear next step, a GO button that does it, and a yellow path on the ground ----------------
+const WORK = { clear: ['tractor', 'plough', 'Plough'], plant: ['tractor', 'seeder', 'Sow'], harvest: ['harvester', null, 'Harvest'] };
+// which field this machine should work now (the mission's field first), and what to do there
+function fieldJob(v) {
+  const t = now(), qt = questTarget(), want = i => { const a = L.plotAction(S.plots[i], t), w = WORK[a]; return w && w[0] === v.kind ? a : null; };
+  if (qt && qt.plot !== undefined && want(qt.plot)) return { F: FIELDS[qt.plot], act: want(qt.plot) };
+  let best = null, bd = 1e9; FIELDS.forEach((F, i) => { const a = want(i); if (!a) return; const d = Math.hypot(F.x - v.x, F.z - v.z); if (d < bd) { bd = d; best = { F, act: a }; } }); return best;
+}
+function autoStart(v) {
+  if (v.kind === 'cart' || (v.kind === 'tractor' && v.impl === 'trolley')) { const m = LAY.mandi; v.auto = { mode: 'goto', goal: [m.x + 6, m.z + 7], path: findPath(v.x, v.z, m.x + 6, m.z + 7), i: 0, t0: G.t, done: () => { say(me, 'Mandi aa gayi! 🎉', 1.6); banner('⚖️ At the Krishi Mandi', 'Tap GET OFF, then SELL (+25% price)', 2.6); } }; $('autoB').classList.add('on'); return; }
+  const J = fieldJob(v); if (!J) { say(me, v.kind === 'harvester' ? 'No field is ripe yet ⏳' : 'No field needs this right now 🙂', 2); return; }
+  if (v.kind === 'tractor') { const need = WORK[J.act][1]; if (v.impl !== need) { setImpl(v, need); say(me, need === 'plough' ? 'Plough attached 🔧' : 'Seed drill attached 🔧', 1.4); } }
+  const F = J.F, inF = fieldAt(v.x, v.z) === F, ex = Math.max(BOUND.x0 + 3, F.x - F.w / 2 - 4), ez = F.z - F.d / 2 + 1.4;
+  v.auto = { F, act: J.act, mode: inF ? 'rows' : 'goto', goal: [ex, ez], path: inF ? null : findPath(v.x, v.z, ex, ez), i: 0, t0: G.t }; if (inF) startRows(v);
+  $('autoB').classList.add('on'); sfx('gateGood', 0.05); toolBtn();
+}
+function startRows(v) {   // back and forth across the field (the turns are just outside it)
+  const A2 = v.auto, F = A2.F, sp = v.kind === 'harvester' ? 3.8 : 2.9, xa = Math.max(BOUND.x0 + 3, F.x - F.w / 2 - 3.2), xb = Math.min(BOUND.x1 - 3, F.x + F.w / 2 + 3.2), pts = [];
+  for (let z = F.z - F.d / 2 + 1.3, k = 0; z < F.z + F.d / 2 + 0.6; z += sp, k++) pts.push(...(k % 2 ? [[xb, z], [xa, z]] : [[xa, z], [xb, z]]));
+  A2.mode = 'rows'; A2.rows = pts; A2.i = 0; A2.lap = 0; if (v.kind === 'tractor') { v.lowered = true; toolBtn(); }
+}
+function stopAuto(v, msg) { if (!v.auto) return; v.auto = null; $('autoB').classList.remove('on'); if (msg) say(me, msg, 1.4); }
+// steer towards the next point (pure pursuit); slow for sharp turns; back off when blocked
+function autoDrive(v, dt) {
+  const A2 = v.auto; if (A2.mode === 'rows' && A2.act && L.plotAction(S.plots[A2.F.i], now()) !== A2.act) { stopAuto(v); if (v.kind === 'tractor') { v.lowered = false; toolBtn(); } banner('✅ Field ' + (A2.F.i + 1) + ' done!', 'Great driving! Follow the next step at the top.', 2.4); return { gas: 0, brake: 1, steer: 0 }; }
+  if (A2.back > 0) { A2.back -= dt; return { gas: 0, brake: 1, steer: A2.backSt }; }
+  if ((A2.bump || 0) > 0) { A2.bump = 0; A2.stuck = (A2.stuck || 0) + 1; A2.back = 0.9; A2.backSt = A2.stuck % 2 ? 1 : -1; if (A2.stuck > 6) { if (A2.mode === 'goto' && A2.path) A2.i = Math.min(A2.path.length - 1, A2.i + 3); else if (A2.rows) A2.i = Math.min(A2.rows.length - 1, A2.i + 1); A2.stuck = 0; } return { gas: 0, brake: 1, steer: A2.backSt }; }
+  let tx, tz, slow = false;
+  if (A2.mode === 'goto') {
+    const P = A2.path || [A2.goal]; while (A2.i < P.length - 1 && Math.hypot(P[A2.i][0] - v.x, P[A2.i][1] - v.z) < 3.5) A2.i++;
+    [tx, tz] = P[A2.i]; const dEnd = Math.hypot(A2.goal[0] - v.x, A2.goal[1] - v.z);
+    if (dEnd < 2.5 || (A2.i === P.length - 1 && Math.hypot(tx - v.x, tz - v.z) < 2.5)) { if (A2.F) { startRows(v); return { gas: 0, brake: 0, steer: 0 }; } const d = A2.done; stopAuto(v); if (d) d(); return { gas: 0, brake: 1, steer: 0 }; }
+    slow = dEnd < 8;
+  } else {
+    const P = A2.rows; if (Math.hypot(P[A2.i][0] - v.x, P[A2.i][1] - v.z) < 2.2) { A2.i++; if (A2.i >= P.length) { A2.i = 0; A2.lap++; } }
+    [tx, tz] = P[A2.i]; slow = A2.i % 2 === 0;   // the turn at the end of a row
+  }
+  const want = Math.atan2(tx - v.x, tz - v.z), err = ((want - v.ry + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI, steer = clamp(err * 2.6, -1, 1);
+  const target = Math.abs(err) > 0.9 ? 1.8 : slow ? 2.6 : A2.mode === 'rows' ? 4 : 5.2;
+  return { gas: v.speed < target ? 1 : 0, brake: v.speed > target + 1 ? 0.6 : 0, steer };
+}
+
+// the next step, in plain words
+const placeName = t => t.plot !== undefined ? `Field ${t.plot + 1}` : t.k === 'tubewell' ? 'the Tube-well 💧' : t.k === 'pen' ? 'the Dairy Shed 🐄' : t.k === 'poultry' ? 'the Poultry Farm 🐔' : t.k === 'house' ? 'your House 🏠' : t.k === 'wood' ? 'the Wood Yard 🪓' : t.k === 'quarry' ? 'the Stone Quarry ⛏️' : t.k === 'stall' ? "Mohan's Stall 🛒" : t.k === 'mandi' ? 'the Krishi Mandi ⚖️' : t.k === 'dairyShop' ? 'the Milk Centre 🥛' : t.k === 'well' ? 'the Well 🪣' : t.k === 'veh_tractor' ? 'the red Tractor 🚜' : t.k === 'veh_harvester' ? 'the green Combine 🌾' : t.k === 'veh_cart' ? 'the Bullock Cart 🐂' : (t.title ? t.title().split(':')[0].split('(')[0].trim() : 'there');
+function guideStep() {
+  const Qc = L.quest(S);
+  if (!Qc) return { ic: '🏆', tx: 'All missions done! Farm, sell and build your dream village.' };
+  if (Qc.goal.ev === 'build') { const B = BUILDINGS[Qc.goal.id]; return { ic: '🔨', tx: `Build a ${B ? B.name : 'house for a family'}`, go: () => openBuild(B ? B.cat : 'Homes'), gl: '🔨 OPEN BUILD' }; }
+  const t = questTarget(), tn = t && placeName(t);
+  if (veh) {
+    const v = veh, J = (v.kind === 'tractor' || v.kind === 'harvester') && t && t.plot !== undefined ? fieldJob(v) : null;
+    if (J && J.F.i === t.plot) {
+      const F = J.F, w = WORK[J.act][2], pct = Math.round(Math.min(1, (F.work === J.act ? F.prog || 0 : 0) / 0.82) * 100);
+      if (v.auto) return { ic: '🧭', tx: v.auto.mode === 'goto' ? `Driving to Field ${F.i + 1} by itself…` : `${w}ing Field ${F.i + 1} by itself: ${pct}%`, go: () => stopAuto(v, 'AUTO off'), gl: '✋ STOP AUTO', wait: 1 };
+      if (fieldAt(v.x, v.z) !== F) return { ic: '🚜', tx: `Drive to Field ${F.i + 1}: follow the yellow path. Or press AUTO.`, go: () => autoStart(v), gl: '🧭 AUTO DRIVE' };
+      if (v.kind === 'tractor' && !v.lowered) return { ic: '⬇️', tx: 'Lower the ' + (v.impl === 'seeder' ? 'seed drill' : 'plough') + ', then drive over the field', go: () => autoStart(v), gl: '🧭 AUTO ' + w.toUpperCase() };
+      return { ic: '🚜', tx: `Hold GAS and drive over every part of the field: ${pct}%`, go: () => autoStart(v), gl: '🧭 AUTO ' + w.toUpperCase() };
+    }
+    if ((v.kind === 'cart' || v.impl === 'trolley') && t && t.k === 'mandi') return Math.hypot(LAY.mandi.x - v.x, LAY.mandi.z - v.z) < 14 ? { ic: '🚪', tx: 'You are at the Mandi. Get off and SELL.', go: exitVeh, gl: '🚪 GET OFF' } : { ic: '🐂', tx: 'Drive to the Krishi Mandi. Or press AUTO.', go: () => autoStart(v), gl: v.auto ? '✋ STOP AUTO' : '🧭 AUTO DRIVE' };
+    return { ic: '🚪', tx: 'This task is on foot. Get off the vehicle.', go: exitVeh, gl: '🚪 GET OFF' };
+  }
+  if (!t) {
+    const g = S.plots.findIndex(p => L.plotAction(p, now()) === 'growing');
+    if (g >= 0) { const p = S.plots[g]; return { ic: '⏳', tx: `${CROPS[p.crop].name} is growing in Field ${g + 1}: ${Math.floor(L.cropProgress(p, now()) * 100)}%. Wait a little, or chop wood meanwhile.`, go: () => goTo(targets.find(q => q.k === 'wood')), gl: '🪓 CHOP WOOD', wait: 1 }; }
+    return { ic: '📜', tx: Qc.hint, go: openMissions, gl: '📜 MISSIONS' };
+  }
+  const d = Math.hypot(t.x - me.x, t.z - me.z) - (t.r || 1);
+  if (d > 2.2) return { ic: '🚶', tx: `Walk to ${tn}. Follow the yellow path, or press GO.`, go: () => goTo(t), gl: '▶ GO THERE' };
+  const acts = t.acts(), a = acts.find(q => q.hint && q.hint === t.hint) || acts.find(q => !q.dis) || acts[0];
+  if (!a || a.dis) return { ic: '⏳', tx: 'Wait a moment…', wait: 1 };
+  if (t.k.startsWith('veh_')) return { ic: '🚜', tx: `Get on ${tn}`, go: () => a.fn(), gl: '🚜 DRIVE' };
+  return { ic: a.ico, tx: `Press ${a.ico} ${a.label}`, go: () => a.fn(), gl: `${a.ico} ${a.label}` };
+}
+function goTo(t) { if (!t) return; let bx = t.x, bz = t.z + (t.r || 1) + 1; const r = (t.r || 1) + 1.2; for (let i = 0; i < 24 && !walkable(bx, bz); i++) { const a = PI / 2 + i / 24 * PI * 2; bx = t.x + Math.cos(a) * r; bz = t.z + Math.sin(a) * r; } walkTo(bx, bz); say(me, 'Chalo! 🚶', 1); }
+// the card at the top: chapter, mission, the step, one big button
+function questCard() {
+  const el = $('quest'), Qc = L.quest(S), st = guideStep(); G.step = st;
+  const ch = Qc ? QUEST_CH.findIndex(c => c.ids.includes(Qc.id)) : -1, C2 = QUEST_CH[ch];
+  const head = Qc && C2 ? `<div class="mt"><span>${C2.ico} ${Qc.title}</span><span class="dots">${C2.ids.map(id => `<i class="${S.done.includes(id) ? 'd' : id === Qc.id ? 'c' : ''}"></i>`).join('')}</span></div>` : '';
+  const key = head + st.ic + st.tx + (st.gl || ''); if (el._k === key) return; const changed = el._k && el._k.split('<i')[0] !== key.split('<i')[0]; el._k = key;
+  el.innerHTML = `${head}<div class="st"><span class="ic">${st.ic}</span><span class="tx">${st.tx}</span></div>${st.gl ? `<button class="go ${st.wait ? 'wait' : ''}">${st.gl}</button>` : ''}`;
+  const b = el.querySelector('.go'); if (b) b.onclick = e => { e.stopPropagation(); sfx('pop'); const s2 = G.step; if (s2 && s2.go) s2.go(); el._k = ''; };
+  if (changed) { el.classList.remove('done'); void el.offsetWidth; el.classList.add('done'); }
+}
+$('quest').onclick = () => { sfx('pop'); openMissions(); };
+
+// the yellow path on the ground, from you (or your vehicle) to where the step wants you
+const PATHN = 90, pathDots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.26, 12).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd21a, transparent: true, opacity: 0.95, depthWrite: false }), PATHN);
+pathDots.frustumCulled = false; pathDots.renderOrder = 3; pathDots.count = 0; scene.add(pathDots);
+let guidePath = null; const _pm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _ps = new THREE.Vector3();
+function guideGoal() {
+  if (G.state !== 'play' || G.mini || build) return null; const t = questTarget(); if (!t) return null;
+  if (veh) { if (veh.auto && veh.auto.mode === 'goto') return veh.auto.goal; if (t.plot !== undefined) { const F = FIELDS[t.plot]; return fieldAt(veh.x, veh.z) === F ? null : [Math.max(BOUND.x0 + 3, F.x - F.w / 2 - 4), F.z - F.d / 2 + 1.4]; } if (t.k === 'mandi') return [LAY.mandi.x + 6, LAY.mandi.z + 7]; return null; }
+  return Math.hypot(t.x - me.x, t.z - me.z) - (t.r || 1) > 2.2 ? [t.x, t.z] : null;
+}
+function updatePathGuide(dt) {
+  G.pathT = (G.pathT || 0) - dt;
+  if (G.pathT <= 0) { G.pathT = 0.6; const g = guideGoal(), f = veh || me; guidePath = g ? [[f.x, f.z], ...findPath(f.x, f.z, g[0], g[1])] : null; }
+  if (!guidePath) { pathDots.count = 0; return; }
+  const f = veh || me; let n = 0, carry = 1.6 - (G.t * 2.2) % 1.4; const P = guidePath; P[0] = [f.x, f.z];
+  for (let i = 0; i < P.length - 1 && n < PATHN; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1], L2 = Math.hypot(bx - ax, bz - az); let s = carry; while (s < L2 && n < PATHN) { const x = ax + (bx - ax) * s / L2, z = az + (bz - az) * s / L2, k = n < 4 ? (n + 1) / 5 : 1; _pm.compose(_ps.set(x, groundY(x, z) + 0.07, z), _pq.identity(), _q.set(k, 1, k)); pathDots.setMatrixAt(n++, _pm); s += 1.4; } carry = s - L2; }
+  pathDots.count = n; pathDots.instanceMatrix.needsUpdate = true;
+}
+
 // ---------------- HUD ----------------
 function hudRes() {
   const lv = L.level(S), a = xpFor(lv), b = xpFor(lv + 1);
@@ -776,22 +892,6 @@ function hudRes() {
   const R = $('res'); if (!R.children.length) R.innerHTML = pills.map(([k, i]) => `<div class="pill" data-k="${k}">${i} <b></b></div>`).join('');
   for (const [k, , v] of pills) { const b2 = R.querySelector(`[data-k="${k}"] b`); if (b2.textContent !== String(v)) b2.textContent = v; }
 }
-function questCard() {
-  const Qc = L.quest(S), el = $('quest');
-  if (!Qc) { el.innerHTML = `<b>🏆 All missions done!</b><span>Keep farming and building your dream village.</span>`; return; }
-  const g = Qc.goal, k = g.ev === 'earn' ? S.earned / g.n : g.ev === 'population' ? L.population(S) / g.n : S.q.n / g.n;
-  const key = Qc.id + progressText(); if (el._k === key) return; const changed = el._k && el._k.split(/\d/)[0] !== key.split(/\d/)[0]; el._k = key;
-  el.innerHTML = `<b>${NPCS[Qc.giver].ico} ${Qc.title} <small>(${progressText()})</small></b><span>${Qc.hint}</span><div class="bar"><i style="width:${clamp(k, 0, 1) * 100}%"></i></div><div class="show">${g.ev === 'build' ? '🔨 BUILD IT' : '🧭 TAKE ME THERE'}</div>`;
-  if (changed) { el.classList.remove('done'); void el.offsetWidth; el.classList.add('done'); }
-}
-// "take me there": your farmer walks there by himself (or the hand points at the right button)
-$('quest').onclick = () => {
-  sfx('pop'); const Qc = L.quest(S); if (!Qc || G.state !== 'play') return;
-  if (Qc.goal.ev === 'build') { openBuild(BUILDINGS[Qc.goal.id] ? BUILDINGS[Qc.goal.id].cat : Qc.goal.id === 'house' ? 'Homes' : undefined); return; }
-  const t = questTarget(); if (!t) { openMissions(); return; } G.handT = 8;
-  if (veh) { if (t.k === 'veh_' + veh.kind) return; banner('🧭 ' + Qc.title, Qc.hint, 2.2); G.arrowT = 10; return; }
-  const d = Math.hypot(t.x - me.x, t.z - me.z); if (d > (t.r || 1) + 2) { let bx = t.x, bz = t.z; for (let i = 0; i < 24 && !walkable(bx, bz); i++) { const a = i / 24 * PI * 2, rr = (t.r || 1) + 1.2; bx = t.x + Math.cos(a) * rr; bz = t.z + Math.sin(a) * rr; } if (!walkable(bx, bz)) { bx = t.x; bz = t.z + (t.r || 1) + 1.5; } walkTo(bx, bz); say(me, 'Chalo! 🚶', 1); }
-};
 $('lvlB').onclick = () => { sfx('pop'); openProfile(); };
 $('buildB').onclick = () => { sfx('pop'); openBuild(); }; $('bagB').onclick = () => { sfx('pop'); openBag(); }; $('menuB').onclick = () => { sfx('pop'); openMenu(); };
 $('mapB').onclick = () => { sfx('pop'); openMap(); }; $('mini2').onclick = () => { sfx('pop'); openMap(); };
@@ -825,19 +925,18 @@ function questTarget() {
 // the screen edge when it is off screen
 const qArrow = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.2, 4), new THREE.MeshBasicMaterial({ color: 0xffd21a, depthTest: false, transparent: true, opacity: 0.95 })); qArrow.rotation.x = PI; qArrow.renderOrder = 9; qArrow.visible = false; scene.add(qArrow);
 function updateHand(dt) {
-  const Hd = $('hand'), Ed = $('edge'); G.handT = Math.max(0, (G.handT || 0) - dt);
-  const t = G.state === 'play' && !G.mini && !build && !modalOpen() && !job && !jobs.length ? questTarget() : null;
-  const guide = t && (L.level(S) < 6 || G.handT > 0);
-  qArrow.visible = !!t; if (t) { qArrow.position.set(t.x, (t.h || 1) + 1.6 + Math.sin(G.t * 4) * 0.25, t.z); qArrow.rotation.y = G.t * 2; qArrow.scale.setScalar(veh ? 2 : 1.2); }
-  if (!guide) { Hd.classList.remove('show'); Ed.classList.remove('show'); return; }
-  // standing next to it: point at its button
-  if (near && near.k === t.k && t.hint) { const b = $('acts').querySelector(`button[data-h="${t.hint}"]`); if (b) { const r = b.getBoundingClientRect(); Hd.style.left = r.left + r.width / 2 + 'px'; Hd.style.top = r.top + r.height * 0.55 + 'px'; Hd.classList.add('show'); Ed.classList.remove('show'); return; } }
-  if (sel && sel.k === t.k && t.hint) { const b = $('bubble').querySelector(`button[data-h="${t.hint}"]`); if (b) { const r = b.getBoundingClientRect(); Hd.style.left = r.left + r.width / 2 + 'px'; Hd.style.top = r.top + r.height * 0.55 + 'px'; Hd.classList.add('show'); Ed.classList.remove('show'); return; } }
-  Hd.classList.remove('show');
+  const Hd = $('hand'), Ed = $('edge'); G.handT = Math.max(0, (G.handT || 0) - dt); G.idleT = (me && (me.moving || job || (veh && Math.abs(veh.speed) > 0.3))) ? 0 : (G.idleT || 0) + dt;
+  const t = G.state === 'play' && !G.mini && !build && !modalOpen() ? questTarget() : null;
+  qArrow.visible = !!t && !job; if (t) { qArrow.position.set(t.x, (t.h || 1) + 1.6 + Math.sin(G.t * 4) * 0.25, t.z); qArrow.rotation.y = G.t * 2; qArrow.scale.setScalar(veh ? 2.2 : 1.3); }
+  const show = el => { const r = el.getBoundingClientRect(); Hd.style.left = r.left + r.width / 2 + 'px'; Hd.style.top = r.top + r.height * 0.55 + 'px'; Hd.classList.add('show'); };
+  Hd.classList.remove('show'); Ed.classList.remove('show');
+  if (!t || job || modalOpen() || (L.level(S) >= 8 && G.handT <= 0)) return;
+  if (!veh && near && near.k === t.k && t.hint) { const b = $('acts').querySelector(`button[data-h="${t.hint}"]`); if (b && G.idleT > 1.2) { show(b); return; } }
+  if (G.idleT > 3) { const b = $('quest').querySelector('.go:not(.wait)'); if (b) { show(b); return; } }
   const [x, y, ok] = project(_p.set(t.x, (t.h || 1) * 0.6, t.z));
-  if (ok && x > 10 && x < innerWidth - 10 && y > 60 && y < innerHeight - 60) { Ed.classList.remove('show'); return; }
+  if (ok && x > 10 && x < innerWidth - 10 && y > 60 && y < innerHeight - 60) return;
   const cx = innerWidth / 2, cy = innerHeight / 2; let dx = x - cx, dy = y - cy; if (!ok) { dx = -dx; dy = -dy; } const k = Math.min((innerWidth / 2 - 40) / Math.max(1, Math.abs(dx)), (innerHeight / 2 - 140) / Math.max(1, Math.abs(dy)));
-  Ed.style.left = cx + dx * k + 'px'; Ed.style.top = clamp(cy + dy * k, 250, innerHeight - 120) + 'px'; Ed.style.setProperty('--a', Math.atan2(dy, dx) + 'rad'); Ed.classList.add('show'); Ed.onclick = () => $('quest').onclick();
+  Ed.style.left = cx + dx * k + 'px'; Ed.style.top = clamp(cy + dy * k, 250, innerHeight - 120) + 'px'; Ed.textContent = ['➡️', '↘️', '⬇️', '↙️', '⬅️', '↖️', '⬆️', '↗️'][((Math.round(Math.atan2(dy, dx) / (PI / 4)) % 8) + 8) % 8]; Ed.classList.add('show'); Ed.onclick = () => { sfx('pop'); if (G.step && G.step.go) G.step.go(); };
 }
 
 // ---------------- maps: the round minimap (turns with the camera) and the big village map (tap to walk there) ----------------
@@ -851,8 +950,20 @@ function drawMapBase() {
   c.fillStyle = '#b89a78'; for (const b of BLOCKED) if (b.why && /hut|house|home|shed|shop|temple|school|mandi|dairy|poultry|kirana|stall|garage/i.test(b.why)) c.fillRect(mx(b.x0), mz(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
   c.fillStyle = '#d8b890'; for (const b of S.buildings) { const r = L.rectOf(b.id, b.x, b.z, b.rot); c.fillRect(mx(r.x0), mz(r.z0), (r.x1 - r.x0) * MS, (r.z1 - r.z0) * MS); }
   c.font = '26px sans-serif'; c.textAlign = 'center'; for (const [k, ico] of [['house', '🏠'], ['well', '🪣'], ['temple', '🛕'], ['chaupal', '🌳'], ['stall', '🛒'], ['mandi', '⚖️'], ['dairy', '🐄'], ['dairyShop', '🥛'], ['poultry', '🐔'], ['tubewell', '💧'], ['wood', '🪓'], ['quarry', '⛏️'], ['jetty', '🎣'], ['cricket', '🏏'], ['school', '🏫'], ['garage', '🚜'], ['mango', '🥭'], ['gate', '🚩']]) { const o = LAY[k]; if (o) c.fillText(ico, mx(o.x), mz(o.z) + 9); }
+  c.font = 'bold 15px sans-serif'; c.lineWidth = 4; c.strokeStyle = 'rgba(40,24,10,.85)'; c.fillStyle = '#fff';
+  for (const P of PLACES) { const [x, z] = P.at(); c.strokeText(P.n, mx(x), mz(z) + 28); c.fillText(P.n, mx(x), mz(z) + 28); }
   G.mapStamp = G.t;
 }
+const PLACES = [
+  { n: 'My House', i: '🏠', k: 'house', at: () => [LAY.house.x, LAY.house.z] }, { n: 'Fields', i: '🌾', k: 'plot0', at: () => [LAY.fields[0][0], LAY.fields[0][1]] },
+  { n: 'Tractor Shed', i: '🚜', k: 'veh_tractor', at: () => [LAY.garage.x, LAY.garage.z] }, { n: 'Dairy Shed', i: '🐄', k: 'pen', at: () => [LAY.dairy.x, LAY.dairy.z] },
+  { n: 'Poultry Farm', i: '🐔', k: 'poultry', at: () => [LAY.poultry.x, LAY.poultry.z] }, { n: 'Milk Centre', i: '🥛', k: 'dairyShop', at: () => [LAY.dairyShop.x, LAY.dairyShop.z] },
+  { n: 'Mandi', i: '⚖️', k: 'mandi', at: () => [LAY.mandi.x, LAY.mandi.z] }, { n: "Mohan's Stall", i: '🛒', k: 'stall', at: () => [LAY.stall.x, LAY.stall.z] },
+  { n: 'Well', i: '🪣', k: 'well', at: () => [LAY.well.x, LAY.well.z] }, { n: 'Tube-well', i: '💧', k: 'tubewell', at: () => [LAY.tubewell.x, LAY.tubewell.z] },
+  { n: 'Wood Yard', i: '🪓', k: 'wood', at: () => [LAY.wood.x, LAY.wood.z] }, { n: 'Quarry', i: '⛏️', k: 'quarry', at: () => [LAY.quarry.x, LAY.quarry.z] },
+  { n: 'Pond', i: '🎣', k: 'jetty', at: () => [LAY.pond.x, LAY.pond.z] }, { n: 'Cricket', i: '🏏', k: 'cricket', at: () => [LAY.cricket.x, LAY.cricket.z] },
+  { n: 'Mango Tree', i: '🥭', k: 'mango', at: () => [LAY.mango.x, LAY.mango.z] }, { n: 'Chaupal', i: '🌳', k: '', at: () => [LAY.chaupal.x, LAY.chaupal.z] },
+];
 const MINI = $('mini2'), mctx = MINI.getContext('2d');
 function drawMini() {
   if (!G.mapStamp || G.t - G.mapStamp > 6) drawMapBase();
@@ -860,17 +971,22 @@ function drawMini() {
   c.translate(W / 2, W / 2); c.rotate(camS.yaw - PI); c.scale(W / (2 * R), W / (2 * R)); c.drawImage(MAPC, -mx(f.x), -mz(f.z));
   const dot = (x, z, col, r = 10) => { c.fillStyle = col; c.beginPath(); c.arc(mx(x) - mx(f.x), mz(z) - mz(f.z), r, 0, 7); c.fill(); };
   for (const v of VEH) if (v !== veh) dot(v.x, v.z, '#e83a2a', 9); for (const v of npcs) dot(v.x, v.z, '#ffffff', 6);
+  if (guidePath && guidePath.length > 1) { c.strokeStyle = '#ffd21a'; c.lineWidth = 9; c.setLineDash([14, 10]); c.beginPath(); guidePath.forEach(([x, z], i) => i ? c.lineTo(mx(x) - mx(f.x), mz(z) - mz(f.z)) : c.moveTo(0, 0)); c.stroke(); c.setLineDash([]); }
   const t = questTarget(); if (t) { dot(t.x, t.z, '#ffd21a', 16); c.strokeStyle = '#3a2410'; c.lineWidth = 4; c.stroke(); }
   c.restore(); c.save(); c.translate(W / 2, W / 2); c.rotate(camS.yaw - PI - f.ry + PI); c.fillStyle = '#ffd21a'; c.strokeStyle = '#3a2410'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, -14); c.lineTo(10, 10); c.lineTo(0, 4); c.lineTo(-10, 10); c.closePath(); c.fill(); c.stroke(); c.restore();
   if (t) { const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz); if (d > R / MS * 0.9) { const a = Math.atan2(dz, dx) + (camS.yaw - PI), rr = W / 2 - 12; c.fillStyle = '#ffd21a'; c.beginPath(); c.arc(W / 2 + Math.cos(a) * rr, W / 2 + Math.sin(a) * rr, 9, 0, 7); c.fill(); } }
 }
 function openMap() {
-  if (G.state !== 'play' || G.mini || build) return; drawMapBase();
-  openModal(`<h2>🗺️ ${S.name}</h2><p class="tip">Tap a place on the map and your farmer walks there.</p><canvas id="bigMap" width="760" height="632" style="width:100%;border-radius:12px;border:3px solid #3a2410;touch-action:none"></canvas><div class="row"><button class="btn small" id="cB">CLOSE</button></div>`);
+  if (G.state !== 'play' || G.mini || build) return; drawMapBase(); const t = questTarget();
+  openModal(`<h2>🗺️ ${S.name}</h2><p class="tip">🟡 = you · ⭐ = your task. Tap a place to go there.</p><canvas id="bigMap" width="760" height="632" style="width:100%;border-radius:12px;border:3px solid #3a2410;touch-action:none"></canvas>
+    <div class="places">${PLACES.map((P, i) => `<button data-p="${i}" class="${t && (t.k === P.k || (P.k === 'plot0' && t.plot !== undefined)) ? 'task' : ''}">${P.i} ${P.n}${t && (t.k === P.k || (P.k === 'plot0' && t.plot !== undefined)) ? ' ⭐' : ''}</button>`).join('')}</div><div class="row"><button class="btn small" id="cB">CLOSE</button></div>`);
   const cv = $('bigMap'), c = cv.getContext('2d'); c.drawImage(MAPC, 0, 0); const f = veh || me;
-  c.fillStyle = '#ffd21a'; c.strokeStyle = '#3a2410'; c.lineWidth = 4; c.beginPath(); c.arc(mx(f.x), mz(f.z), 12, 0, 7); c.fill(); c.stroke();
-  const t = questTarget(); if (t) { c.font = '34px sans-serif'; c.textAlign = 'center'; c.fillText('⭐', mx(t.x), mz(t.z) - 14); }
-  cv.onclick = e => { const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * MAPC.width / MS + BOUND.x0, z = (e.clientY - r.top) / r.height * MAPC.height / MS + BOUND.z0; closeModal(); if (veh) { say(me, 'Get down from the vehicle first 🙂', 1.6); return; } let bx = x, bz = z; for (let i = 0; i < 30 && !walkable(bx, bz); i++) { const a = i * 2.4, rr = 1 + i * 0.4; bx = x + Math.cos(a) * rr; bz = z + Math.sin(a) * rr; } walkTo(bx, bz); sfx('pop'); };
+  if (guidePath && guidePath.length > 1) { c.strokeStyle = '#ffd21a'; c.lineWidth = 7; c.setLineDash([12, 8]); c.beginPath(); guidePath.forEach(([x, z], i) => i ? c.lineTo(mx(x), mz(z)) : c.moveTo(mx(f.x), mz(f.z))); c.stroke(); c.setLineDash([]); }
+  c.fillStyle = '#ffd21a'; c.strokeStyle = '#3a2410'; c.lineWidth = 4; c.beginPath(); c.arc(mx(f.x), mz(f.z), 13, 0, 7); c.fill(); c.stroke();
+  if (t) { c.font = '40px sans-serif'; c.textAlign = 'center'; c.fillText('⭐', mx(t.x), mz(t.z) - 12); }
+  const go = (x, z) => { closeModal(); if (veh) { say(me, 'Get off the vehicle first 🙂', 1.6); return; } let bx = x, bz = z; for (let i = 0; i < 40 && !walkable(bx, bz); i++) { const a = i * 2.4, rr = 1 + i * 0.35; bx = x + Math.cos(a) * rr; bz = z + Math.sin(a) * rr; } walkTo(bx, bz); sfx('pop'); };
+  cv.onclick = e => { const r = cv.getBoundingClientRect(); go((e.clientX - r.left) / r.width * MAPC.width / MS + BOUND.x0, (e.clientY - r.top) / r.height * MAPC.height / MS + BOUND.z0); };
+  document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { const P = PLACES[+b.dataset.p], T2 = allTargets().find(q => q.k === P.k); if (T2 && !veh) { closeModal(); goTo(T2); } else { const [x, z] = P.at(); go(x, z + 4); } });
   $('cB').onclick = () => { sfx('pop'); closeModal(); };
 }
 
@@ -880,7 +996,7 @@ function update(dt) {
   if (G.state === 'play' || G.state === 'home') {
     updateMe(dt); updateMoti(dt); updateVillagers(dt); updateAnimals(dt); updateVehicles(dt); updateMango(dt); updateEvent(dt);
     if ((G.f2 = (G.f2 || 0) + 1) % 15 === 0) { updateFields(false); if (G.state === 'play' && L.refreshOrders(S, now())) { questCard(); sfx('bell'); } questCard(); if (sel && sel.k.startsWith('plot') && G.f2 % 60 === 0) openBubble(sel); }
-    if (G.state === 'play') { updateNear(); if (G.f2 % 3 === 0) drawMini(); }
+    if (G.state === 'play') { updateNear(); updatePathGuide(dt); if (G.f2 % 3 === 0) drawMini(); if (G.f2 % 15 === 7) questCard(); }
     if (tapMark.visible) { tapMark.userData.t -= dt; tapMark.scale.setScalar(1 + Math.max(0, 0.8 - tapMark.userData.t) * 0.8); tapMark.material.opacity = clamp(tapMark.userData.t, 0, 1); if (tapMark.userData.t <= 0 || (!me.path.length && !me.moving)) tapMark.visible = false; }
     updateSays(dt); placeBubble(); updateHand(dt);
   }
@@ -895,9 +1011,9 @@ function update(dt) {
 function setScreen(s) { $('home').classList.toggle('hidden', s !== 'home'); $('hud').classList.toggle('hidden', s !== 'hud'); }
 function refreshHome() { $('homeCoins').textContent = S.coins.toLocaleString(); $('homeName').innerHTML = `${S.name.toUpperCase()}<small>Level ${L.level(S)} · ${L.population(S)} villagers · ${S.done.length}/${QUESTS.length} missions</small>`; }
 function play() {
-  closeModal(); setScreen('hud'); G.state = 'play'; camS.yaw = me.ry + PI; camS.dist = 7; camS.pitch = 0.36;
-  hudRes(); questCard(); musicBase = 'day'; music('day'); drawMapBase();
-  if (S.tutorial) { S.tutorial = 0; save(); const v = npcs.find(q => q.id === 'sarpanch'); setTimeout(() => { if (v) { v.x = me.x + 1.6; v.z = me.z - 2.2; v.stop(); v.t = 14; v.lookAtMe = 14; } openModal(`<div class="talk"><div class="face">👳</div><div><b>Sarpanch Ji</b> <span class="tip">Village Leader</span><p>Namaste, beta! Welcome home to <b>${S.name}</b>! 🙏 Your grandfather's house is still here, but it needs love. The fields are wild, the well is broken, and Ramu Kaka's tractor is waiting in the garage.</p><p>Together we will make this the best village in the district! 💪</p><p class="tip">🕹️ <b>Joystick</b> to walk (push it far to run) · <b>drag</b> the view to look around · <b>tap</b> a place to walk there · walk up to things and use the <b>buttons</b> on the right · tap the mission card to be taken there!</p></div></div><div class="row"><button class="btn green" id="cB">CHALO! LET'S GO!</button></div>`); $('cB').onclick = () => { sfx('pop'); closeModal(); }; sfx('talk', 0, { w: 'namaste', f0: 115, fk: 0.95 }); }, 700); }
+  closeModal(); setScreen('hud'); G.state = 'play'; camS.yaw = PI; camS.dist = 9; camS.pitch = 0.5;
+  hudRes(); questCard(); musicBase = pick(['day', 'day2']); music(musicBase); drawMapBase();
+  if (S.tutorial) { S.tutorial = 0; save(); const v = npcs.find(q => q.id === 'sarpanch'); setTimeout(() => { if (v) { v.x = me.x + 1.6; v.z = me.z - 2.2; v.stop(); v.t = 14; v.lookAtMe = 14; } openModal(`<div class="talk"><div class="face">👳</div><div><b>Sarpanch Ji</b> <span class="tip">Village Leader</span><p>Namaste, beta! Welcome home to <b>${S.name}</b>! 🙏 Your grandfather's house is still here, but it needs love. The fields are wild, the well is broken, and Ramu Kaka's tractor is waiting in the garage.</p><p>Together we will make this the best village in the district! 💪</p><p class="tip">👆 The <b>card at the top</b> always tells you the <b>next step</b>. Press its big green button and your farmer does it: walks there, drives there, works.<br>🕹️ Or walk yourself with the joystick (push it far to run). Follow the <b>yellow path</b>.</p></div></div><div class="row"><button class="btn green" id="cB">CHALO! LET'S GO!</button></div>`); $('cB').onclick = () => { sfx('pop'); closeModal(); }; sfx('talk', 0, { w: 'namaste', f0: 115, fk: 0.95 }); }, 700); }
 }
 function goHome() { closeModal(); endPlace(); endMini(); closeBubble(); if (veh) exitVeh(); G.state = 'home'; setScreen('home'); refreshHome(); music('title'); }
 $('playB').onclick = () => { Audio.resume(); sfx('pop'); play(); };
