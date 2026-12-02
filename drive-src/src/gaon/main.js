@@ -921,7 +921,8 @@ const loadImg = src => new Promise(ok => { const im = new Image(); im.onload = (
   const [natBuf, , , , meta] = await Promise.all([loadBin('nature.glb.pak'), loadTextures('gaon/tex/'), H.loadHumans(bin), A.loadAnimals(bin), fetch('gaon/trees/trees.json').then(r => r.json())]);
   const N = (await new GLTFLoader().parseAsync(natBuf, '')).scene.getObjectByName('nature'); setKits(new THREE.Group(), N);
   const texs = {}; await Promise.all(Object.keys(meta).map(async k => { const im = await loadImg(`gaon/trees/${k}.webp`); if (!im) return; const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; t.anisotropy = 4; texs[k] = t; }));
-  buildVillage(); relocateBuildings(); makeFields(); makeVehicles(); setupTargets(); makePlayer(); syncWorld(); makeVillagers();
+  { const mr = Math.random; let sd = 24681; Math.random = () => (sd = sd * 16807 % 2147483647) / 2147483647; try { buildVillage(); } finally { Math.random = mr; } }   // the same village every time it loads
+  relocateBuildings(); makeFields(); makeVehicles(); setupTargets(); makePlayer(); syncWorld(); makeVillagers();
   moti = new Walker(A.animal('dog'), me.x + 2, me.z + 1.5, 6.5); moti.a.play('idle');
   plantTrees(texs, meta); rebuildGrid();
   { const g = new THREE.Mesh(new THREE.SphereGeometry(0.7, 10, 6, 0, PI * 2, 0, PI / 2), texMat('soil', 0x9a7a5a)); g.scale.y = 0.35; g.visible = false; scene.add(g); trea.mound = g; }
