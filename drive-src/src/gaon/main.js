@@ -11,6 +11,7 @@ import { Music } from '../common/music.js';
 import { cloudTex } from '../common/sea.js';
 import { setKits } from '../common/track.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { makePrefs, openModal, closeModal, modalOpen, onAdDone, adReady, rewardAd, vibrate, settingsPanel } from '../common/ui.js';
 import * as L from './logic.js';
 import { ITEMS, CROPS, ANIMALS, BUILDINGS, BUILD_CATS, REPAIRS, NPCS, QUESTS, QUEST_CH, CHAPTERS, PEN_SIZE, xpFor } from './data.js';
@@ -38,8 +39,10 @@ const G = { state: 'load', t: 0, grow: [], mini: null, ev: null, evT: 60, leavin
 function save() { if (!me) return; S.player.x = me.x; S.player.z = me.z; S.player.ry = me.ry; PF.game = JSON.parse(L.serialize(S)); PF.save(); }
 
 // ---------------- light: warm afternoon sun with soft shadows ----------------
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMappingExposure = 1.18;
-hemi.color.set(0xeef6ff); hemi.groundColor.set(0xb8b090); hemi.intensity = 1.7; sun.color.set(0xfff4e0); sun.intensity = 2.6; sun.shadow.intensity = 0.6; sun.castShadow = true; rim.intensity = 0.3;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMappingExposure = 1.32;
+hemi.color.set(0xffffff); hemi.groundColor.set(0xd8d0b0); hemi.intensity = 2.1; sun.color.set(0xfff6e8); sun.intensity = 2.9; sun.shadow.intensity = 0.45;
+// soft sky light on people and machines (no dark faces)
+{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55; pm.dispose(); } sun.castShadow = true; rim.intensity = 0.3;
 function shadowSize() { const s = PF.set.hi ? 2048 : 1024; sun.shadow.mapSize.set(s, s); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
 shadowSize(); Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 120 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
 const lamb = new Map();
@@ -130,10 +133,10 @@ function buildVillage() {
   mergeStatic(world); world.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   // the sky
   const sg = new THREE.SphereGeometry(400, 24, 12), sp = sg.attributes.position, sc = new Float32Array(sp.count * 3);
-  for (let i = 0; i < sp.count; i++) { const k = clamp(sp.getY(i) / 400, 0, 1); const c = new THREE.Color(0xd8ecf8).lerp(new THREE.Color(0x4a9ae0), Math.pow(k, 0.55)); sc.set([c.r, c.g, c.b], i * 3); }
+  for (let i = 0; i < sp.count; i++) { const k = clamp(sp.getY(i) / 400, 0, 1); const c = new THREE.Color(0xb8e0ff).lerp(new THREE.Color(0x2a80ea), Math.pow(k, 0.45)); sc.set([c.r, c.g, c.b], i * 3); }
   sg.setAttribute('color', new THREE.BufferAttribute(sc, 3)); sky = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })); sky.material.userData.flat = true; sky.renderOrder = -2; scene.add(sky);
   for (let i = 0; i < 16; i++) { const m = new THREE.SpriteMaterial({ map: cloudTex, fog: false, depthWrite: false, transparent: true, opacity: 0.95 }); m.userData.flat = true; const c = new THREE.Sprite(m), a = rnd(0, PI * 2), d = rnd(220, 300); c.position.set(Math.cos(a) * d, rnd(60, 120), Math.sin(a) * d); const w = rnd(110, 180); c.scale.set(w, w * 0.45, 1); c.renderOrder = -1; sky.add(c); }
-  scene.fog = new THREE.Fog(0xd0e4ee, 90, 280); renderer.setClearColor(0xd0e4ee);
+  scene.fog = new THREE.Fog(0xc4e4fa, 130, 380); renderer.setClearColor(0xc4e4fa);
 }
 let waterJet = null; const decorCows = [];
 function plantTrees(texs, meta) { const all = []; for (const [k, list] of Object.entries(treeSpots)) { if (!texs[k]) continue; scene.add(treeLayer(k, texs[k], meta[k], list, scene)); for (const [x, z, s] of list) if (!k.startsWith('shrub')) all.push([x, z, meta[k].r * s * 0.8]); } const b = blobs(all); scene.add(b); }
@@ -170,11 +173,16 @@ function updateFields(force) {
   });
 }
 // what a machine does to a field: plough (weeds → cleared soil), sow (soil → crop), harvest (ripe crop → stubble)
+// a field done fast earns stars and a bonus (driving yourself is faster than AUTO)
+function fieldStars(F) {
+  const sec = Math.round(G.t - (F.t0 || G.t)), st = sec <= 45 ? 3 : sec <= 75 ? 2 : 1, bonus = [0, 5, 15, 30][st];
+  setTimeout(() => { banner('⭐'.repeat(st) + '☆'.repeat(3 - st), `Field ${F.i + 1} done in ${sec}s · bonus 🪙${bonus}${st < 3 ? ' · drive faster for ⭐⭐⭐!' : ' · Shabash!'}`, 2.6); const r = after(L.found(S, 'fieldbonus', { coins: bonus }, 3 * st)); if (r.ok) { rewardFly({ coins: bonus }, F.x, F.z); sfx(st === 3 ? 'fanfare' : 'coins'); } }, 1400);
+}
 function fieldAt(x, z) { return FIELDS.find(F => Math.abs(x - F.x) < F.w / 2 && Math.abs(z - F.z) < F.d / 2); }
 function workField(F, kind, x, z, width) {
   const p = S.plots[F.i], a = L.plotAction(p, now()), ok = kind === 'plough' ? a === 'clear' : kind === 'seeder' ? a === 'plant' : kind === 'harvest' ? a === 'harvest' : false;
   if (!ok) { if (!F.warnT || G.t - F.warnT > 4) { F.warnT = G.t; const why = kind === 'plough' ? (a === 'plant' ? 'Already ploughed! Use the 🌱 seed drill' : 'Nothing to plough here') : kind === 'seeder' ? (a === 'clear' ? 'Plough it first! 🚜' : 'This field is not empty') : (a === 'growing' || a === 'water' ? 'Not ripe yet ⏳' : 'Nothing to harvest'); popText(why, _p.set(x, 2.5, z), '#ffe0a0', 20, 1.4); } return; }
-  if (F.work !== kind) { F.work = kind; F.cover.fill(0); F.ctx.fillStyle = '#000'; F.ctx.fillRect(0, 0, 64, 40); F.over.material.map = kind === 'plough' ? texMat('soil').map : kind === 'seeder' ? texMat('soil').map : texMat('dry').map; F.over.material.color.set(kind === 'seeder' ? 0x7a6a5a : kind === 'harvest' ? 0xd8c890 : 0xffffff); F.over.material.normalMap = texMat(kind === 'harvest' ? 'dry' : 'soil').normalMap; F.over.material.needsUpdate = true; F.over.visible = true; }
+  if (F.work !== kind) { F.work = kind; F.t0 = G.t; F.cover.fill(0); F.ctx.fillStyle = '#000'; F.ctx.fillRect(0, 0, 64, 40); F.over.material.map = kind === 'plough' ? texMat('soil').map : kind === 'seeder' ? texMat('soil').map : texMat('dry').map; F.over.material.color.set(kind === 'seeder' ? 0x7a6a5a : kind === 'harvest' ? 0xd8c890 : 0xffffff); F.over.material.normalMap = texMat(kind === 'harvest' ? 'dry' : 'soil').normalMap; F.over.material.needsUpdate = true; F.over.visible = true; }
   const lx = x - F.x + F.w / 2, lz = z - F.z + F.d / 2;
   F.ctx.fillStyle = '#fff'; F.ctx.beginPath(); F.ctx.arc(lx / F.w * 64, lz / F.d * 40, width / 2 / F.w * 64, 0, 7); F.ctx.fill(); F.mask.needsUpdate = true;
   let changed = false; for (let a = 0; a < F.nx; a++) for (let b = 0; b < F.nz; b++) { const cx = CW / 2 + a * CW, cz = CW / 2 + b * CW; if (!F.cover[a * F.nz + b] && Math.hypot(cx - lx, cz - lz) < width / 2 + 0.3) { F.cover[a * F.nz + b] = 1; changed = true; if (kind === 'harvest' && F.im) { F.im.setMatrixAt(a * F.nz + b, _m4.compose(_q.set(0, -9, 0), _qt.identity(), _sc.setScalar(0.001))); F.im.instanceMatrix.needsUpdate = true; } } }
@@ -182,9 +190,9 @@ function workField(F, kind, x, z, width) {
   if (!changed) return;
   let c = 0; for (const v of F.cover) c += v; const k = c / F.cover.length; F.prog = k;
   if (k >= 0.82) { F.work = null; F.over.visible = false; F.cover.fill(0);
-    if (kind === 'plough') { const r = after(L.clearPlot(S, F.i), '🚜 Field ploughed!', _p.set(F.x, 3, F.z)); if (r.ok) { rewardFly({ wood: 1, stone: 1 }, F.x, F.z); confetti(F.x, F.z, 20); after(L.event(S, 'plough')); } }
-    if (kind === 'seeder') { const crop = veh && veh.crop || 'wheat'; const r = after(L.plant(S, F.i, crop, now()), `🌱 ${CROPS[crop].name} sown! Now water it 💧`, _p.set(F.x, 3, F.z)); if (r.ok) confetti(F.x, F.z, 20); }
-    if (kind === 'harvest') { const r = after(L.harvest(S, F.i, now()), null, _p.set(F.x, 3, F.z)); if (r.ok) { popText(`+${r.got.n} ${ITEMS[r.got.item].ico} ${ITEMS[r.got.item].name}`, _p.set(F.x, 3, F.z), '#ffe066', 30, 1.4); sfx('coins'); rewardFly({ [r.got.item]: r.got.n, fodder: 1 }, F.x, F.z); confetti(F.x, F.z, 40); after(L.event(S, 'combine')); } }
+    if (kind === 'plough') { const r = after(L.clearPlot(S, F.i), '🚜 Field ploughed!', _p.set(F.x, 3, F.z)); if (r.ok) { rewardFly({ wood: 1, stone: 1 }, F.x, F.z); confetti(F.x, F.z, 20); after(L.event(S, 'tractor')); fieldStars(F); } }
+    if (kind === 'seeder') { const crop = veh && veh.crop || 'wheat'; const r = after(L.plant(S, F.i, crop, now()), `🌱 ${CROPS[crop].name} sown! Now water it 💧`, _p.set(F.x, 3, F.z)); if (r.ok) { confetti(F.x, F.z, 20); after(L.event(S, 'tractor')); fieldStars(F); } }
+    if (kind === 'harvest') { const r = after(L.harvest(S, F.i, now()), null, _p.set(F.x, 3, F.z)); if (r.ok) { popText(`+${r.got.n} ${ITEMS[r.got.item].ico} ${ITEMS[r.got.item].name}`, _p.set(F.x, 3, F.z), '#ffe066', 30, 1.4); sfx('coins'); rewardFly({ [r.got.item]: r.got.n, fodder: 1 }, F.x, F.z); confetti(F.x, F.z, 40); after(L.event(S, 'combine')); fieldStars(F); } }
     updateFields(true); sfx('fanfare', 0.05); vib(40);
   }
 }
@@ -824,34 +832,45 @@ function autoDrive(v, dt) {
 
 // the next step, in plain words
 const placeName = t => t.plot !== undefined ? `Field ${t.plot + 1}` : t.k === 'tubewell' ? 'the Tube-well 💧' : t.k === 'pen' ? 'the Dairy Shed 🐄' : t.k === 'poultry' ? 'the Poultry Farm 🐔' : t.k === 'house' ? 'your House 🏠' : t.k === 'wood' ? 'the Wood Yard 🪓' : t.k === 'quarry' ? 'the Stone Quarry ⛏️' : t.k === 'stall' ? "Mohan's Stall 🛒" : t.k === 'mandi' ? 'the Krishi Mandi ⚖️' : t.k === 'dairyShop' ? 'the Milk Centre 🥛' : t.k === 'well' ? 'the Well 🪣' : t.k === 'veh_tractor' ? 'the red Tractor 🚜' : t.k === 'veh_harvester' ? 'the green Combine 🌾' : t.k === 'veh_cart' ? 'the Bullock Cart 🐂' : (t.title ? t.title().split(':')[0].split('(')[0].trim() : 'there');
+const VNAME = { tractor: 'the red Tractor 🚜', harvester: 'the green Combine 🌾', cart: 'the Bullock Cart 🐂' };
+const metres = (x, z) => Math.round(Math.hypot(x - (veh || me).x, z - (veh || me).z));
+// the step when you are on foot
+function footStep(t) {
+  const tn = placeName(t), d = Math.hypot(t.x - me.x, t.z - me.z) - (t.r || 1);
+  if (d > 2.2) return { ic: '🚶', tx: `Go to ${tn}. Follow the big yellow arrow.`, go: () => goTo(t), gl: `▶ TAKE ME THERE · ${metres(t.x, t.z)} m`, far: 1 };
+  const acts = t.acts(), a = acts.find(q => q.hint && q.hint === t.hint) || acts.find(q => !q.dis) || acts[0];
+  if (!a || a.dis) return { ic: '⏳', tx: 'Wait a moment…', wait: 1 };
+  if (t.k.startsWith('veh_')) return { ic: '🚜', tx: `You are at ${tn}. Get in!`, go: () => a.fn(), gl: '🚜 GET IN AND DRIVE' };
+  return { ic: a.ico, tx: `You are there! Now press ${a.ico} ${a.label}.`, go: () => a.fn(), gl: `${a.ico} ${a.label}` };
+}
 function guideStep() {
   const Qc = L.quest(S);
   if (!Qc) return { ic: '🏆', tx: 'All missions done! Farm, sell and build your dream village.' };
-  if (Qc.goal.ev === 'build') { const B = BUILDINGS[Qc.goal.id]; return { ic: '🔨', tx: `Build a ${B ? B.name : 'house for a family'}`, go: () => openBuild(B ? B.cat : 'Homes'), gl: '🔨 OPEN BUILD' }; }
-  const t = questTarget(), tn = t && placeName(t);
+  if (Qc.goal.ev === 'build') { const B = BUILDINGS[Qc.goal.id]; if (veh) return { ic: '🚪', tx: 'Next you build something. Get off first.', go: exitVeh, gl: '🚪 GET OFF' }; return { ic: '🔨', tx: `Build a ${B ? B.name : 'house for a family'}. Press the button, choose it, then place it.`, go: () => openBuild(B ? B.cat : 'Homes'), gl: '🔨 OPEN BUILD' }; }
+  const t = questTarget();
   if (veh) {
-    const v = veh, J = (v.kind === 'tractor' || v.kind === 'harvester') && t && t.plot !== undefined ? fieldJob(v) : null;
-    if (J && J.F.i === t.plot) {
+    const v = veh, J = (v.kind === 'tractor' || v.kind === 'harvester') ? fieldJob(v) : null;
+    const fieldTask = t && t.plot !== undefined, machineTask = Qc.target === 'tractor' || Qc.target === 'combine';
+    if (J && ((fieldTask && J.F.i === t.plot) || machineTask)) {
       const F = J.F, w = WORK[J.act][2], pct = Math.round(Math.min(1, (F.work === J.act ? F.prog || 0 : 0) / 0.82) * 100);
-      if (v.auto) return { ic: '🧭', tx: v.auto.mode === 'goto' ? `Driving to Field ${F.i + 1} by itself…` : `${w}ing Field ${F.i + 1} by itself: ${pct}%`, go: () => stopAuto(v, 'AUTO off'), gl: '✋ STOP AUTO', wait: 1 };
-      if (fieldAt(v.x, v.z) !== F) return { ic: '🚜', tx: `Drive to Field ${F.i + 1}: follow the yellow path. Or press AUTO.`, go: () => autoStart(v), gl: '🧭 AUTO DRIVE' };
-      if (v.kind === 'tractor' && !v.lowered) return { ic: '⬇️', tx: 'Lower the ' + (v.impl === 'seeder' ? 'seed drill' : 'plough') + ', then drive over the field', go: () => autoStart(v), gl: '🧭 AUTO ' + w.toUpperCase() };
-      return { ic: '🚜', tx: `Hold GAS and drive over every part of the field: ${pct}%`, go: () => autoStart(v), gl: '🧭 AUTO ' + w.toUpperCase() };
+      if (v.auto) return { ic: '🧭', tx: v.auto.mode === 'goto' ? `The ${v.kind === 'harvester' ? 'combine' : 'tractor'} is driving itself to Field ${F.i + 1}…` : `${w}ing Field ${F.i + 1} by itself: ${pct}% done`, go: () => stopAuto(v, 'AUTO off'), gl: '✋ I WILL DRIVE', wait: 1 };
+      if (fieldAt(v.x, v.z) !== F) return { ic: '🚜', tx: `${w} Field ${F.i + 1}. Drive there along the yellow arrow, or let it drive itself.`, go: () => autoStart(v), gl: `🧭 AUTO DRIVE · ${metres(F.x, F.z)} m` };
+      return { ic: '🚜', tx: `You are in Field ${F.i + 1}! Hold GAS and drive over all of it (${pct}%), or press AUTO.`, go: () => autoStart(v), gl: '🧭 AUTO ' + w.toUpperCase() };
     }
-    if ((v.kind === 'cart' || v.impl === 'trolley') && t && t.k === 'mandi') return Math.hypot(LAY.mandi.x - v.x, LAY.mandi.z - v.z) < 14 ? { ic: '🚪', tx: 'You are at the Mandi. Get off and SELL.', go: exitVeh, gl: '🚪 GET OFF' } : { ic: '🐂', tx: 'Drive to the Krishi Mandi. Or press AUTO.', go: () => autoStart(v), gl: v.auto ? '✋ STOP AUTO' : '🧭 AUTO DRIVE' };
-    return { ic: '🚪', tx: 'This task is on foot. Get off the vehicle.', go: exitVeh, gl: '🚪 GET OFF' };
+    if ((v.kind === 'cart' || v.impl === 'trolley') && t && t.k === 'mandi') return Math.hypot(LAY.mandi.x - v.x, LAY.mandi.z - v.z) < 14 ? { ic: '🚪', tx: 'You reached the Mandi! Get off and sell.', go: exitVeh, gl: '🚪 GET OFF' } : { ic: '🐂', tx: 'Take the cart to the Krishi Mandi (yellow arrow), or let it go by itself.', go: () => autoStart(v), gl: `🧭 AUTO DRIVE · ${metres(LAY.mandi.x, LAY.mandi.z)} m` };
+    // the right machine for this task is another one
+    const need = Qc.target === 'tractor' ? 'tractor' : Qc.target === 'combine' ? 'harvester' : null;
+    if (need && need !== v.kind) return { ic: '🔁', tx: `Wrong vehicle! This task needs ${VNAME[need]}. Get off and go to it.`, go: exitVeh, gl: '🚪 GET OFF' };
+    if (fieldTask) { const a = L.plotAction(S.plots[t.plot], now()); const why = a === 'water' ? 'Watering is done by hand with a can.' : a === 'harvest' ? (v.kind === 'tractor' ? 'The tractor cannot harvest. Use the Combine, or your hands.' : '') : a === 'plant' && v.kind === 'harvester' ? 'The combine cannot sow. Use the tractor, or your hands.' : ''; return { ic: '🚪', tx: `${why || 'This step is done on foot.'} Get off first.`, go: exitVeh, gl: '🚪 GET OFF' }; }
+    if (!t) return { ic: '🚪', tx: 'Nice drive! Nothing to do with this vehicle now. Get off.', go: exitVeh, gl: '🚪 GET OFF' };
+    return { ic: '🚪', tx: `Next: go to ${placeName(t)} on foot. Get off first.`, go: exitVeh, gl: '🚪 GET OFF' };
   }
   if (!t) {
     const g = S.plots.findIndex(p => L.plotAction(p, now()) === 'growing');
-    if (g >= 0) { const p = S.plots[g]; return { ic: '⏳', tx: `${CROPS[p.crop].name} is growing in Field ${g + 1}: ${Math.floor(L.cropProgress(p, now()) * 100)}%. Wait a little, or chop wood meanwhile.`, go: () => goTo(targets.find(q => q.k === 'wood')), gl: '🪓 CHOP WOOD', wait: 1 }; }
+    if (g >= 0) { const p = S.plots[g]; return { ic: '⏳', tx: `${CROPS[p.crop].name} is growing in Field ${g + 1}: ${Math.floor(L.cropProgress(p, now()) * 100)}%. Collect 🪙 coins in the lanes while you wait!`, go: () => goTo(targets.find(q => q.k === 'wood')), gl: '🪓 CHOP WOOD MEANWHILE', wait: 1 }; }
     return { ic: '📜', tx: Qc.hint, go: openMissions, gl: '📜 MISSIONS' };
   }
-  const d = Math.hypot(t.x - me.x, t.z - me.z) - (t.r || 1);
-  if (d > 2.2) return { ic: '🚶', tx: `Walk to ${tn}. Follow the yellow path, or press GO.`, go: () => goTo(t), gl: '▶ GO THERE' };
-  const acts = t.acts(), a = acts.find(q => q.hint && q.hint === t.hint) || acts.find(q => !q.dis) || acts[0];
-  if (!a || a.dis) return { ic: '⏳', tx: 'Wait a moment…', wait: 1 };
-  if (t.k.startsWith('veh_')) return { ic: '🚜', tx: `Get on ${tn}`, go: () => a.fn(), gl: '🚜 DRIVE' };
-  return { ic: a.ico, tx: `Press ${a.ico} ${a.label}`, go: () => a.fn(), gl: `${a.ico} ${a.label}` };
+  return footStep(t);
 }
 function goTo(t) { if (!t) return; let bx = t.x, bz = t.z + (t.r || 1) + 1; const r = (t.r || 1) + 1.2; for (let i = 0; i < 24 && !walkable(bx, bz); i++) { const a = PI / 2 + i / 24 * PI * 2; bx = t.x + Math.cos(a) * r; bz = t.z + Math.sin(a) * r; } walkTo(bx, bz); say(me, 'Chalo! 🚶', 1); }
 // the card at the top: chapter, mission, the step, one big button
@@ -883,6 +902,36 @@ function updatePathGuide(dt) {
   for (let i = 0; i < P.length - 1 && n < PATHN; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1], L2 = Math.hypot(bx - ax, bz - az); let s = carry; while (s < L2 && n < PATHN) { const x = ax + (bx - ax) * s / L2, z = az + (bz - az) * s / L2, k = n < 4 ? (n + 1) / 5 : 1; _pm.compose(_ps.set(x, groundY(x, z) + 0.07, z), _pq.identity(), _q.set(k, 1, k)); pathDots.setMatrixAt(n++, _pm); s += 1.4; } carry = s - L2; }
   pathDots.count = n; pathDots.instanceMatrix.needsUpdate = true;
 }
+// the big arrow on the ground in front of you, always pointing the way (like a GPS)
+const gpsArrow = (() => {
+  const sh = new THREE.Shape(); sh.moveTo(0, 1.25); sh.lineTo(0.85, 0.15); sh.lineTo(0.32, 0.15); sh.lineTo(0.32, -0.95); sh.lineTo(-0.32, -0.95); sh.lineTo(-0.32, 0.15); sh.lineTo(-0.85, 0.15); sh.closePath();
+  const g = new THREE.Group(), geo = new THREE.ShapeGeometry(sh); geo.rotateX(-PI / 2); geo.rotateY(PI);
+  const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffd21a, transparent: true, opacity: 0.95, depthWrite: false })); fill.renderOrder = 5;
+  const edge = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x3a2410, transparent: true, opacity: 0.85, depthWrite: false })); edge.scale.setScalar(1.18); edge.position.y = -0.01; edge.renderOrder = 4;
+  g.add(edge, fill); g.visible = false; scene.add(g); return g;
+})();
+function updateGps(dt) {
+  const P = guidePath, f = veh || me; if (!P || P.length < 2 || G.mini || build) { gpsArrow.visible = false; return; }
+  let ax = P[1][0], az = P[1][1]; for (let i = 1; i < P.length; i++) { if (Math.hypot(P[i][0] - f.x, P[i][1] - f.z) > (veh ? 6 : 3)) { ax = P[i][0]; az = P[i][1]; break; } }
+  const a = Math.atan2(ax - f.x, az - f.z), ahead = veh ? 5 : 1.9, sc = veh ? 1.6 : 0.85;
+  gpsArrow.visible = true; gpsArrow.rotation.y = dampA(gpsArrow.rotation.y, a, 8, dt); gpsArrow.scale.setScalar(sc * (1 + Math.sin(G.t * 5) * 0.06));
+  const x = f.x + Math.sin(gpsArrow.rotation.y) * ahead, z = f.z + Math.cos(gpsArrow.rotation.y) * ahead; gpsArrow.position.set(x, groundY(x, z) + 0.12, z);
+}
+// shiny coins along the lanes: walk or drive through them (they come back after a while)
+const COINS = []; const coinGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.07, 20).rotateX(PI / 2), coinMat = new THREE.MeshStandardMaterial({ color: 0xffc81a, metalness: 0.8, roughness: 0.25, emissive: 0x6a4a00 });
+function coinSpot() { const r = pick(ROADS), i = Math.floor(rnd(0, r.pts.length - 1)), [a, b] = [r.pts[i], r.pts[i + 1]], k = rnd(0.1, 0.9), x = a[0] + (b[0] - a[0]) * k, z = a[1] + (b[1] - a[1]) * k; return [clamp(x, BOUND.x0 + 3, BOUND.x1 - 3), clamp(z, BOUND.z0 + 3, BOUND.z1 - 3)]; }
+function makeCoins() { for (let i = 0; i < 28; i++) { const m = new THREE.Mesh(coinGeo, coinMat); m.castShadow = true; const [x, z] = coinSpot(); m.position.set(x, 0.75, z); m.userData = { t: 0 }; scene.add(m); COINS.push(m); } }
+function updateCoins(dt) {
+  const f = veh || me, R = veh ? 2.6 : 1.3;
+  for (const c of COINS) {
+    if (!c.visible) { c.userData.t -= dt; if (c.userData.t <= 0) { const [x, z] = coinSpot(); c.position.set(x, 0.75, z); c.visible = true; } continue; }
+    c.rotation.y += dt * 3; c.position.y = 0.75 + Math.sin(G.t * 3 + c.position.x) * 0.12;
+    if (Math.abs(c.position.x - f.x) < R && Math.abs(c.position.z - f.z) < R && Math.hypot(c.position.x - f.x, c.position.z - f.z) < R) {
+      c.visible = false; c.userData.t = 90; G.coinRun = (G.t - (G.coinT || -99) < 6 ? (G.coinRun || 0) : 0) + 1; G.coinT = G.t; const n = G.coinRun >= 5 ? 10 : 5;
+      const r = L.found(S, 'coin', { coins: n }, 1); hudRes(); sfx('coins'); puff(_p.set(c.position.x, 0.9, c.position.z), 10, 0xffd23f, { size: 0.25, speed: 3, life: 0.6, grav: 4 }); popText(G.coinRun >= 5 ? `+${n} 🪙 STREAK x${G.coinRun}!` : `+${n} 🪙`, _p.set(c.position.x, 1.8, c.position.z), '#ffe066', G.coinRun >= 5 ? 26 : 20, 0.9); if (r.events.some(e => e.t === 'levelup' || e.t === 'quest')) after(r);
+    }
+  }
+}
 
 // ---------------- HUD ----------------
 function hudRes() {
@@ -908,7 +957,7 @@ function questTarget() {
     case 'stall': return { ...T('stall'), hint: 'stall' };
     case 'mandi': return L.count(S, 'wheat') + L.count(S, 'rice') + L.count(S, 'sugarcane') + L.count(S, 'potato') + L.count(S, 'mustard') > 0 || Object.keys(ITEMS).some(k => ITEMS[k].sell && L.count(S, k) > 0) ? { ...T('mandi'), hint: 'stall' } : water(plotWith(['harvest'])) || water(plotWith(['water'])) || plotWith(['plant']);
     case 'dairyShop': return L.count(S, 'milk') ? { ...T('dairyShop'), hint: '' } : { ...T('pen'), hint: S.animals.some(a => a.kind !== 'chicken' && L.animalState(a, t) === 'ready') ? 'collect' : 'feed' };
-    case 'tractor': { if (veh && veh.kind === 'tractor') { const p = plotWith(['clear']); return p ? { ...p, hint: '' } : null; } const tr = T('veh_tractor'); return plotWith(['clear']) ? tr && { ...tr, hint: 'drive' } : plotWith(['plant']); }
+    case 'tractor': { if (veh && veh.kind === 'tractor') { const p = plotWith(['clear']) || plotWith(['plant']); return p ? { ...p, hint: '' } : null; } const tr = T('veh_tractor'); return plotWith(['clear', 'plant']) ? tr && { ...tr, hint: 'drive' } : water(plotWith(['harvest'])) || water(plotWith(['water'])); }
     case 'combine': { const ripe = plotWith(['harvest']); if (!ripe) return water(plotWith(['water'])) || (growing() ? null : plotWith(['plant']) || plotWith(['clear'])); if (veh && veh.kind === 'harvester') return { ...ripe, hint: '' }; const hv = T('veh_harvester'); return hv ? { ...hv, hint: 'drive' } : ripe; }
     case 'pen': { const hens = Qc.id === 'q11', k = hens ? 'poultry' : 'pen'; return { ...T(k), hint: Qc.id === 'q14' ? (S.animals.some(a => a.kind !== 'chicken' && L.animalState(a, t) === 'ready') ? 'collect' : 'feed') : 'buy' }; }
     case 'plot': { const p = Qc.id === 'q3' ? plotWith(['clear']) : Qc.id === 'q4' ? plotWith(['plant']) || plotWith(['clear']) : plotWith(['harvest']) || plotWith(['water']) || (growing() ? null : plotWith(['plant']) || plotWith(['clear'])); return water(p); }
@@ -979,7 +1028,7 @@ function drawMini() {
 }
 function openMap() {
   if (G.state !== 'play' || G.mini || build) return; drawMapBase(); const t = questTarget();
-  openModal(`<h2>🗺️ ${S.name}</h2><p class="tip">🟡 = you · ⭐ = your task. Tap a place to go there.</p><canvas id="bigMap" width="760" height="632" style="width:100%;border-radius:12px;border:3px solid #3a2410;touch-action:none"></canvas>
+  openModal(`<h2>🗺️ ${S.name}</h2><div class="qrow cur">⭐ <b>YOUR TASK:</b> ${(G.step && G.step.tx) || ''}</div><p class="tip">🟡 you · ⭐ the task · yellow line = the way. Tap a place to walk there.</p><canvas id="bigMap" width="760" height="632" style="width:100%;border-radius:12px;border:3px solid #3a2410;touch-action:none"></canvas>
     <div class="places">${PLACES.map((P, i) => `<button data-p="${i}" class="${t && (t.k === P.k || (P.k === 'plot0' && t.plot !== undefined)) ? 'task' : ''}">${P.i} ${P.n}${t && (t.k === P.k || (P.k === 'plot0' && t.plot !== undefined)) ? ' ⭐' : ''}</button>`).join('')}</div><div class="row"><button class="btn small" id="cB">CLOSE</button></div>`);
   const cv = $('bigMap'), c = cv.getContext('2d'); c.drawImage(MAPC, 0, 0); const f = veh || me;
   if (guidePath && guidePath.length > 1) { c.strokeStyle = '#ffd21a'; c.lineWidth = 7; c.setLineDash([12, 8]); c.beginPath(); guidePath.forEach(([x, z], i) => i ? c.lineTo(mx(x), mz(z)) : c.moveTo(mx(f.x), mz(f.z))); c.stroke(); c.setLineDash([]); }
@@ -997,7 +1046,7 @@ function update(dt) {
   if (G.state === 'play' || G.state === 'home') {
     updateMe(dt); updateMoti(dt); updateVillagers(dt); updateAnimals(dt); updateVehicles(dt); updateMango(dt); updateEvent(dt);
     if ((G.f2 = (G.f2 || 0) + 1) % 15 === 0) { updateFields(false); if (G.state === 'play' && L.refreshOrders(S, now())) { questCard(); sfx('bell'); } questCard(); if (sel && sel.k.startsWith('plot') && G.f2 % 60 === 0) openBubble(sel); }
-    if (G.state === 'play') { updateNear(); updatePathGuide(dt); if (G.f2 % 3 === 0) drawMini(); if (G.f2 % 15 === 7) questCard(); }
+    if (G.state === 'play') { updateNear(); updatePathGuide(dt); updateGps(dt); updateCoins(dt); if (G.f2 % 3 === 0) drawMini(); if (G.f2 % 15 === 7) questCard(); }
     if (tapMark.visible) { tapMark.userData.t -= dt; tapMark.scale.setScalar(1 + Math.max(0, 0.8 - tapMark.userData.t) * 0.8); tapMark.material.opacity = clamp(tapMark.userData.t, 0, 1); if (tapMark.userData.t <= 0 || (!me.path.length && !me.moving)) tapMark.visible = false; }
     updateSays(dt); placeBubble(); updateHand(dt);
   }
@@ -1034,6 +1083,7 @@ const prog = {}; const showProg = () => { let a = 0, b = 0; for (const k in prog
 const SIZES = { 'anims1.glb': 3.4e6, 'anims2.glb': 3e6 };
 const bin = n => loadBin('gaon/' + n + (n.endsWith('.glb') ? '.pak' : ''), (a, b) => { prog[n] = [a, b || SIZES[n] || 4e5]; showProg(); });
 const loadImg = src => new Promise(ok => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; });
+if (PF.set.music && !Q.get('fast')) { try { Audio.resume(); Music.play('title'); curMusic = 'title'; } catch (e) { /* needs a tap */ } }
 (async () => {
   const [natBuf, , , , meta] = await Promise.all([loadBin('nature.glb.pak'), loadTextures('gaon/tex/'), H.loadHumans(bin), A.loadAnimals(bin), fetch('gaon/trees/trees.json').then(r => r.json())]);
   const N = (await new GLTFLoader().parseAsync(natBuf, '')).scene.getObjectByName('nature'); setKits(new THREE.Group(), N);
@@ -1041,7 +1091,7 @@ const loadImg = src => new Promise(ok => { const im = new Image(); im.onload = (
   { const mr = Math.random; let sd = 24681; Math.random = () => (sd = sd * 16807 % 2147483647) / 2147483647; try { buildVillage(); } finally { Math.random = mr; } }   // the same village every time it loads
   relocateBuildings(); makeFields(); makeVehicles(); setupTargets(); makePlayer(); syncWorld(); makeVillagers();
   moti = new Walker(A.animal('dog'), me.x + 2, me.z + 1.5, 6.5); moti.a.play('idle');
-  plantTrees(texs, meta); rebuildGrid();
+  plantTrees(texs, meta); makeCoins(); rebuildGrid();
   { const g = new THREE.Mesh(new THREE.SphereGeometry(0.7, 10, 6, 0, PI * 2, 0, PI / 2), texMat('soil', 0x9a7a5a)); g.scale.y = 0.35; g.visible = false; scene.add(g); trea.mound = g; }
   $('says').appendChild(ring);
   try { renderer.compile(scene, cam); } catch (e) { /* not needed */ }

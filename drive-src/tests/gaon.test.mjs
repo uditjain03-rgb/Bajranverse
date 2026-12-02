@@ -65,7 +65,7 @@ test('quests: progress from real events, rewards paid once, chain continues', ()
   s.inv.wood = 10; s.inv.stone = 5; assert.ok(L.repair(s, 'house').ok); assert.equal(L.quest(s).id, 'q3'); assert.equal(L.repair(s, 'house').ok, false);
   L.clearPlot(s, 0); assert.equal(L.quest(s).id, 'q4'); L.plant(s, 0, 'wheat', T0); assert.equal(L.quest(s).id, 'q5');
   L.water(s, 0, T0); L.harvest(s, 0, T0 + 60000); assert.equal(L.quest(s).id, 's1');
-  L.event(s, 'plough'); assert.equal(L.quest(s).id, 'q6');
+  L.event(s, 'tractor'); assert.equal(L.quest(s).id, 'q6');
 });
 test('fun: fish, mangoes, cricket runs count for their missions', () => {
   const s = L.newGame(5), fi = QUESTS.findIndex(q => q.id === 'f1'); s.done = QUESTS.slice(0, fi).map(q => q.id); s.q = { i: fi, n: 0, id: 'f1' };
