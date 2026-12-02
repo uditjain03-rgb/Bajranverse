@@ -913,7 +913,7 @@ const gpsArrow = (() => {
 function updateGps(dt) {
   const P = guidePath, f = veh || me; if (!P || P.length < 2 || G.mini || build) { gpsArrow.visible = false; return; }
   let ax = P[1][0], az = P[1][1]; for (let i = 1; i < P.length; i++) { if (Math.hypot(P[i][0] - f.x, P[i][1] - f.z) > (veh ? 6 : 3)) { ax = P[i][0]; az = P[i][1]; break; } }
-  const a = Math.atan2(ax - f.x, az - f.z), ahead = veh ? 5 : 1.9, sc = veh ? 1.6 : 0.85;
+  const a = Math.atan2(ax - f.x, az - f.z), ahead = veh ? 4 : 1.25, sc = veh ? 1.1 : 0.5;
   gpsArrow.visible = true; gpsArrow.rotation.y = dampA(gpsArrow.rotation.y, a, 8, dt); gpsArrow.scale.setScalar(sc * (1 + Math.sin(G.t * 5) * 0.06));
   const x = f.x + Math.sin(gpsArrow.rotation.y) * ahead, z = f.z + Math.cos(gpsArrow.rotation.y) * ahead; gpsArrow.position.set(x, groundY(x, z) + 0.12, z);
 }
