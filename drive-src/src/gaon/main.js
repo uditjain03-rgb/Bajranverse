@@ -355,7 +355,7 @@ function fieldActs(i) {
   const p = S.plots[i], a = L.plotAction(p, now()), lv = L.level(S), tr = VEH.find(v => v.kind === 'tractor'), hv = VEH.find(v => v.kind === 'harvester');
   const drive = (v, impl) => ({ ico: impl === 'plough' ? '🚜' : impl === 'seeder' ? '🌱' : '🌾', label: impl === 'plough' ? 'TRACTOR' : impl === 'seeder' ? 'SEED DRILL' : 'COMBINE', fn: () => { if (impl) setImpl(v, impl); doJob({ at: [v.x + Math.cos(v.ry) * 1.8, v.z - Math.sin(v.ry) * 1.8], look: [v.x, v.z], dur: 0.1, done: () => { enterVeh(v); banner(impl === 'plough' ? '🚜 Plough the field' : impl === 'seeder' ? '🌱 Sow the field' : '🌾 Harvest the field', `Drive to Field ${i + 1}${impl ? ', tap ⬇️ LOWER' : ''} and drive over it`, 2.6); showFieldGuide(i); } }); } });
   if (a === 'clear') return [{ ico: '🌿', label: 'BY HAND', hint: 'clear', fn: () => handField(i, 'clear') }, drive(tr, 'plough')];
-  if (a === 'plant') return [...Object.entries(CROPS).map(([id, c]) => ({ ico: c.ico, label: lv < c.level ? `LV ${c.level}` : `🪙${c.seed}`, dis: lv < c.level || S.coins < c.seed, hint: 'plant_' + id, fn: () => handField(i, 'plant', id) })), { ...drive(tr, 'seeder'), fn: () => chooseSeed(tr, i) }];
+  if (a === 'plant') return [...Object.entries(CROPS).map(([id, c]) => ({ ico: c.ico, label: lv < c.level ? `🔒 LV ${c.level}` : `SOW ${c.name.toUpperCase()} 🪙${c.seed}`, dis: lv < c.level || S.coins < c.seed, hint: 'plant_' + id, fn: () => handField(i, 'plant', id) })), { ...drive(tr, 'seeder'), fn: () => chooseSeed(tr, i) }];
   if (a === 'water') return [{ ico: '💧', label: 'WATER', hint: 'water_plot', fn: () => handField(i, 'water') }];
   if (a === 'harvest') return [{ ico: '🧺', label: 'BY HAND', hint: 'harvest', fn: () => handField(i, 'harvest') }, drive(hv, null)];
   return [{ ico: '⏳', label: `${Math.floor(L.cropProgress(p, now()) * 100)}%`, dis: true, fn: () => {} }];
@@ -899,7 +899,8 @@ $('mapB').onclick = () => { sfx('pop'); openMap(); }; $('mini2').onclick = () =>
 function questTarget() {
   const Qc = L.quest(S); if (!Qc || !me) return null; const t = now(), all = allTargets(), T = k => all.find(q => q.k === k);
   const need = c => { if (L.count(S, 'wood') < (c.wood || 0)) return { ...T('wood'), hint: 'wood' }; if (L.count(S, 'stone') < (c.stone || 0)) return { ...T('quarry'), hint: 'stone' }; return null; };
-  const plotWith = acts => { let best = null, bd = 1e9; LAY.fields.forEach(([x, z], i) => { const a = L.plotAction(S.plots[i], t); if (!acts.includes(a)) return; const d = Math.hypot(x - me.x, z - me.z); if (d < bd) { bd = d; best = { ...T('plot' + i), hint: { clear: 'clear', plant: 'plant_wheat', water: 'water_plot', harvest: 'harvest' }[a] }; } }); return best; };
+  const plotWith = acts => { const AF = veh && veh.auto && veh.auto.F; if (AF && acts.includes(L.plotAction(S.plots[AF.i], t))) return { ...T('plot' + AF.i), hint: '' }; let best = null, bd = 1e9; LAY.fields.forEach(([x, z], i) => { const a = L.plotAction(S.plots[i], t); if (!acts.includes(a)) return; const d = Math.hypot(x - me.x, z - me.z); if (d < bd) { bd = d; best = { ...T('plot' + i), hint: { clear: 'clear', plant: 'plant_wheat', water: 'water_plot', harvest: 'harvest' }[a] }; } }); return best; };
+  const growing = () => S.plots.some(p => L.plotAction(p, t) === 'growing');
   const water = p => p && p.hint === 'water_plot' && L.count(S, 'water') < 3 ? { ...T('tubewell'), hint: 'water' } : p;
   switch (Qc.target) {
     case 'house': return Qc.id === 'q1' ? { ...T('house'), hint: 'reach' } : need(REPAIRS.house.cost) || { ...T('house'), hint: 'repair' };
@@ -908,9 +909,9 @@ function questTarget() {
     case 'mandi': return L.count(S, 'wheat') + L.count(S, 'rice') + L.count(S, 'sugarcane') + L.count(S, 'potato') + L.count(S, 'mustard') > 0 || Object.keys(ITEMS).some(k => ITEMS[k].sell && L.count(S, k) > 0) ? { ...T('mandi'), hint: 'stall' } : water(plotWith(['harvest'])) || water(plotWith(['water'])) || plotWith(['plant']);
     case 'dairyShop': return L.count(S, 'milk') ? { ...T('dairyShop'), hint: '' } : { ...T('pen'), hint: S.animals.some(a => a.kind !== 'chicken' && L.animalState(a, t) === 'ready') ? 'collect' : 'feed' };
     case 'tractor': { if (veh && veh.kind === 'tractor') { const p = plotWith(['clear']); return p ? { ...p, hint: '' } : null; } const tr = T('veh_tractor'); return plotWith(['clear']) ? tr && { ...tr, hint: 'drive' } : plotWith(['plant']); }
-    case 'combine': { const ripe = plotWith(['harvest']); if (!ripe) return water(plotWith(['water'])) || plotWith(['plant']) || plotWith(['clear']); if (veh && veh.kind === 'harvester') return { ...ripe, hint: '' }; const hv = T('veh_harvester'); return hv ? { ...hv, hint: 'drive' } : ripe; }
+    case 'combine': { const ripe = plotWith(['harvest']); if (!ripe) return water(plotWith(['water'])) || (growing() ? null : plotWith(['plant']) || plotWith(['clear'])); if (veh && veh.kind === 'harvester') return { ...ripe, hint: '' }; const hv = T('veh_harvester'); return hv ? { ...hv, hint: 'drive' } : ripe; }
     case 'pen': { const hens = Qc.id === 'q11', k = hens ? 'poultry' : 'pen'; return { ...T(k), hint: Qc.id === 'q14' ? (S.animals.some(a => a.kind !== 'chicken' && L.animalState(a, t) === 'ready') ? 'collect' : 'feed') : 'buy' }; }
-    case 'plot': { const p = Qc.id === 'q3' ? plotWith(['clear']) : Qc.id === 'q4' ? plotWith(['plant']) || plotWith(['clear']) : plotWith(['harvest']) || plotWith(['water']) || plotWith(['plant']) || plotWith(['clear']); return water(p); }
+    case 'plot': { const p = Qc.id === 'q3' ? plotWith(['clear']) : Qc.id === 'q4' ? plotWith(['plant']) || plotWith(['clear']) : plotWith(['harvest']) || plotWith(['water']) || (growing() ? null : plotWith(['plant']) || plotWith(['clear'])); return water(p); }
     case 'dog': return moti ? { x: moti.x, z: moti.z, h: 1.5, r: 1, k: 'dog', hint: 'pet' } : null;
     case 'jetty': return { ...T('jetty'), hint: 'fish' };
     case 'mango': return { ...T('mango'), hint: 'mango' };
