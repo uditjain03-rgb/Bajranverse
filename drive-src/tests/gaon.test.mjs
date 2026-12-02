@@ -48,7 +48,7 @@ test('animals: feed, wait, collect; the pen has a size', () => {
 });
 test('placement: grid snap, inside the village, no overlaps, rotation swaps the footprint, cost only on success', () => {
   const s = L.newGame(5); s.xp = 10000; s.coins = 5000; s.inv.wood = 100; s.inv.stone = 100;
-  const [x, z] = L.snap('school', 10.7, 3.1, 0); assert.equal((x - 5) % 2, 0); assert.deepEqual(L.footprint('school', 1), [4, 5]);
+  const [x, z] = L.snap('school', 10.7, 3.1, 0); assert.equal((x - 5) % 2, 0); assert.deepEqual(L.footprint('school', 1), [BUILDINGS.school.d, BUILDINGS.school.w]);
   assert.equal(L.canPlace(s, 'school', 500, 0, 0).ok, false);
   const road = [{ x0: -3, x1: 3, z0: -60, z1: 60, why: 'On the road' }];
   assert.equal(L.canPlace(s, 'kirana', 0, 10, 0, road).why, 'On the road');
@@ -89,4 +89,13 @@ test('saves: round trip, damaged and hostile saves are repaired', () => {
   const evil = L.deserialize({ v: 1, coins: -50, inv: { wheat: -3, gold: 9, wood: 'x' }, buildings: [{ id: 'castle', x: 1, z: 1 }, { id: 'kirana', x: NaN, z: 0 }], plots: [{ st: 'planted', crop: 'banana' }], q: { i: 999 } });
   assert.equal(evil.coins, 0); assert.equal(evil.inv.wheat, undefined); assert.equal(evil.inv.gold, undefined); assert.equal(evil.buildings.length, 0); assert.equal(evil.plots[0].st, 'weeds'); assert.equal(evil.q.i, 0, 'the first mission not done');
   assert.equal(L.deserialize({ v: 99, coins: 5 }).coins, L.newGame().coins, 'unknown newer version starts safely');
+});
+test('styles: kept in the save, cleaned, paid for; shops earn coins to collect', () => {
+  const s = L.newGame(5); s.xp = 10000; s.coins = 5000; s.inv.wood = 100; s.inv.stone = 100;
+  const r = L.build(s, 'dhaba', 20, 20, 0); assert.ok(r.ok); const b = r.building;
+  assert.ok(L.restyle(s, b.uid, { wall: '#f7d36b', roof: 'flat', extras: ['tank', 'lights'], evil: 'x' }, 100).ok); assert.equal(s.coins, 5000 - BUILDINGS.dhaba.cost.coins - 100);
+  assert.equal(L.restyle(s, b.uid, { wall: '#fff' }, 999999).ok, false);
+  const back = L.deserialize(L.serialize(s)); assert.deepEqual(back.buildings[0].style.extras, ['tank', 'lights']); assert.equal(back.buildings[0].style.evil, undefined);
+  assert.equal(L.collectShop(s, b.uid, b.paidAt + 30000).ok, false); const c = s.coins; assert.ok(L.collectShop(s, b.uid, b.paidAt + 5 * 60000).ok); assert.equal(s.coins, c + 5 * BUILDINGS.dhaba.income);
+  assert.ok(L.restyle(s, 0, { wall: '#9ed3f0' }, 0).ok); assert.equal(L.deserialize(L.serialize(s)).homeStyle.wall, '#9ed3f0');
 });

@@ -8,14 +8,14 @@ export const SAVE_VERSION = 1;
 export const PLOTS = 6;
 export const MAX_ORDERS = 3;
 // the area where buildings may be placed (world metres) and the start of the game
-export const WORLD = { x0: -92, x1: 92, z0: -78, z1: 62 };
+export const WORLD = { x0: -127, x1: 127, z0: -115, z1: 83 };
 
 export function newGame(seed = (Date.now() % 100000) + 1) {
   return {
     v: SAVE_VERSION, seed, coins: 120, xp: 0, earned: 0, inv: { wood: 2, water: 4, fodder: 2 },
     house: 0, well: 0, plots: Array.from({ length: PLOTS }, () => ({ st: 'weeds' })), animals: [], buildings: [], orders: [], nextOrderAt: 0,
     q: { i: 0, n: 0, id: 'q1' }, done: [], uid: 1, stats: { harvests: 0, orders: 0, sold: 0, built: 0 },
-    player: { x: 0, z: 26, ry: Math.PI }, name: 'Apna Gaon', avatar: { fem: 0, tint: 0xe8402a }, clock: 8 * 60, tutorial: 1,
+    player: { x: 0, z: 58, ry: Math.PI }, name: 'Apna Gaon', avatar: { fem: 0, tint: 0xe8402a }, clock: 8 * 60, tutorial: 1,
   };
 }
 // ---------------- small helpers ----------------
@@ -173,7 +173,7 @@ export function build(s, id, x, z, rot, blocked = []) {
   if (level(s) < B.level) return fail(`${B.name} unlocks at level ${B.level}`);
   rot = ((okInt(rot) % 4) + 4) % 4; const c = canPlace(s, id, x, z, rot, blocked); if (!c.ok) return fail(c.why);
   if (!canPay(s, B.cost)) return fail('Need ' + missing(s, B.cost).join(', '));
-  const out = res(); pay(s, B.cost); const b = { uid: s.uid++, id, x, z, rot }; s.buildings.push(b); s.stats.built++; addXp(s, 20 + Math.round((B.cost.coins || 0) / 20), out); out.building = b;
+  const out = res(); pay(s, B.cost); const b = { uid: s.uid++, id, x, z, rot }; if (B.income) b.paidAt = Date.now(); s.buildings.push(b); s.stats.built++; addXp(s, 20 + Math.round((B.cost.coins || 0) / 20), out); out.building = b;
   emit(s, 'build', id, 1, out); if (isHome(id)) emit(s, 'build', 'house', 1, out); emit(s, 'population', null, 0, out); return out;
 }
 // move or turn a building you already own (free)
@@ -182,6 +182,22 @@ export function moveBuilding(s, uid, x, z, rot, blocked = []) { const b = s.buil
 // ---------------- saving ----------------
 export const serialize = s => JSON.stringify(s);
 // load a saved game: anything missing, unknown or broken is repaired from a new game, so a damaged save never crashes the game
+// a building's look (houses.js checks the values again when it draws); here only the shape is checked
+export function cleanStyle(st) {
+  if (!st || typeof st !== 'object') return null; const o = {};
+  for (const k of ['wall', 'trim', 'winCol', 'doorCol', 'pattern', 'win', 'door', 'roof']) if (typeof st[k] === 'string' && st[k].length <= 12) o[k] = st[k];
+  o.extras = Array.isArray(st.extras) ? st.extras.filter(e => typeof e === 'string' && e.length <= 12).slice(0, 10) : [];
+  return o;
+}
+// paint or decorate a building (uid 0 = your own home); pays only when there is enough
+// shops earn while you play: each shop's income every minute, up to 30 minutes waiting; tap the shop to collect
+export function shopCoins(s, b, now) { const B = BUILDINGS[b.id]; if (!B || !B.income) return 0; const t0 = okInt(b.paidAt) || now; return Math.min(30, Math.floor((now - t0) / 60000)) * B.income; }
+export function collectShop(s, uid, now) { const b = s.buildings.find(q => q.uid === uid); if (!b) return fail('No such shop'); const n = shopCoins(s, b, now); if (!b.paidAt) { b.paidAt = now; return fail('Just opened. Come back in a minute!'); } if (n <= 0) return fail('Nothing to collect yet ⏳'); b.paidAt = now; const out = res(); give(s, 'coins', n, out); addXp(s, 2, out); out.got = n; emit(s, 'shopcoins', null, 1, out); return out; }
+export function restyle(s, uid, style, cost) {
+  cost = okInt(cost); if (s.coins < cost) return fail(`Need 🪙${cost}`); const st = cleanStyle(style); if (!st) return fail('Nothing to change');
+  if (uid) { const b = s.buildings.find(q => q.uid === uid); if (!b) return fail('No such building'); b.style = st; } else s.homeStyle = st;
+  s.coins -= cost; const out = res(); addXp(s, Math.max(2, Math.round(cost / 20)), out); emit(s, 'decorate', null, 1, out); return out;
+}
 export function deserialize(json) {
   let d; try { d = typeof json === 'string' ? JSON.parse(json) : json; } catch (e) { return newGame(); }
   if (!d || typeof d !== 'object' || !Number.isFinite(d.v)) return newGame();
@@ -192,7 +208,8 @@ export function deserialize(json) {
   s.house = d.house ? 1 : 0; s.well = d.well ? 1 : 0;
   if (Array.isArray(d.plots)) s.plots = s.plots.map((p, i) => { const q = d.plots[i]; if (!q || typeof q !== 'object') return p; if (q.st === 'empty') return { st: 'empty' }; if (q.st === 'planted' && CROPS[q.crop]) return { st: 'planted', crop: q.crop, plantedAt: okInt(q.plantedAt), wateredAt: okInt(q.wateredAt) }; return { st: 'weeds' }; });
   if (Array.isArray(d.animals)) s.animals = d.animals.filter(a => a && ANIMALS[a.kind]).slice(0, PEN_SIZE).map(a => ({ uid: okInt(a.uid, 1), kind: a.kind, fedAt: okInt(a.fedAt) }));
-  if (Array.isArray(d.buildings)) s.buildings = d.buildings.filter(b => b && BUILDINGS[b.id] && Number.isFinite(b.x) && Number.isFinite(b.z)).map(b => ({ uid: okInt(b.uid, 1), id: b.id, x: b.x, z: b.z, rot: okInt(b.rot) % 4 }));
+  if (Array.isArray(d.buildings)) s.buildings = d.buildings.filter(b => b && BUILDINGS[b.id] && Number.isFinite(b.x) && Number.isFinite(b.z)).map(b => { const o = { uid: okInt(b.uid, 1), id: b.id, x: b.x, z: b.z, rot: okInt(b.rot) % 4 }; if (okInt(b.paidAt)) o.paidAt = okInt(b.paidAt); const st = cleanStyle(b.style); if (st) o.style = st; return o; });
+  { const st = cleanStyle(d.homeStyle); if (st) s.homeStyle = st; }
   if (Array.isArray(d.orders)) s.orders = d.orders.filter(o => o && ITEMS[o.item] && o.npc).slice(0, MAX_ORDERS).map(o => ({ uid: okInt(o.uid, 1), npc: String(o.npc), item: o.item, n: Math.max(1, okInt(o.n, 1)), reward: okInt(o.reward, 10), text: String(o.text || '') }));
   s.nextOrderAt = okInt(d.nextOrderAt);
   if (Array.isArray(d.done)) s.done = d.done.filter(id => QUESTS.some(q => q.id === id));

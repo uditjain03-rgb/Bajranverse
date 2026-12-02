@@ -4,42 +4,52 @@
 // photo-real trees drawn as impostors (8 views baked from Poly Haven trees). Also: the walking grid (A* paths).
 import * as THREE from 'three';
 const PI = Math.PI;
-// ---------------- the layout (metres; +x east, +z south; the pakka road runs along the south) ----------------
-export const BOUND = { x0: -95, x1: 95, z0: -80, z1: 78 };
+// ---------------- the layout, version 3: a planned village (metres; +x east, +z south) ----------------
+// The pakka main road runs along the south; the main street goes north from the gate through the bazaar to the chowk
+// (the square with the big banyan tree), on to the temple and the gurudwara, the canal and the fields. Three lanes cross
+// it with numbered house plots on both sides. East: the dairy, the poultry farm, the tractor shed. West: the pond, the
+// cricket ground, the mandi.
+export const BOUND = { x0: -128, x1: 128, z0: -116, z1: 84 };
+const F0 = [[-32, -72], [0, -72], [32, -72], [-32, -96], [0, -96], [32, -96]];
 export const LAY = {
-  chaupal: { x: 0, z: 0 }, bigTree: { x: -6, z: -4 }, temple: { x: 14, z: -12 }, well: { x: 6, z: 8, at: [6, 10.6] },
-  house: { x: -18, z: 22, door: [-18, 28.6] }, mango: { x: -30, z: 18, at: [-30, 21.6] },
-  stall: { x: 8, z: 46, at: [8, 49.5] }, kirana: { x: 22, z: 46 }, mandi: { x: -14, z: 50, at: [-14, 55] },
-  dairy: { x: -58, z: 20, w: 20, d: 12 }, dairyShop: { x: -40, z: 46, at: [-40, 50.5] },
-  poultry: { x: -60, z: -16, w: 18, d: 8, at: [-60, -10.5] },
-  pen: { x: 18, z: 22, w: 13, d: 9, gate: [18, 16] },
-  pond: { x: 54, z: 30, r: 11, ghat: [42.6, 30] }, jetty: { x: 60, z: 20, at: [60, 23.4] },
-  tubewell: { x: 40, z: -22, at: [40, -18.6] },
-  fields: [[22, -44], [52, -44], [78, -44], [22, -64], [52, -64], [78, -64]], fieldW: 26, fieldD: 16,
-  wood: { x: -78, z: -48, at: [-78, -44.5] }, quarry: { x: -40, z: -66, at: [-40, -61] },
-  cricket: { x: 66, z: 58, bat: [58.6, 58], bowl: [73.5, 58] }, school: { x: 40, z: 58 },
-  shed: { x: 30, z: 4 }, garage: { x: -4, z: 36, tractor: [-4, 40], cart: [4, 36] },
-  gate: { x: 0, z: 70 }, peacock: { x: 26, z: -14 },
+  chaupal: { x: 0, z: 10 }, bigTree: { x: -3, z: 7 }, well: { x: 7, z: 3.5, at: [7, 6.2] },
+  temple: { x: -11, z: -44 }, gurudwara: { x: 11, z: -44 }, school: { x: -74, z: -44 }, peacock: { x: -104, z: -30 },
+  house: { x: -22, z: 19, door: [-22, 13.2] }, mango: { x: -35, z: 19, at: [-35, 22.6] },
+  stall: { x: 9.5, z: 49, at: [5.6, 49] }, kirana: { x: -9.5, z: 49 }, dairyShop: { x: -9.5, z: 58, at: [-5.2, 58] },
+  mandi: { x: -108, z: 62, at: [-108, 67.5] },
+  dairy: { x: 110, z: 25, w: 22, d: 13 }, poultry: { x: 110, z: -5, w: 20, d: 9, at: [110, 1] }, pen: { x: 110, z: 25, w: 22, d: 13 },
+  garage: { x: 110, z: -44, tractor: [102, -34], cart: [114, -34] },
+  pond: { x: -108, z: 10, r: 13, ghat: [-95.4, 10] }, jetty: { x: -102, z: 0, at: [-102, 3.4] },
+  cricket: { x: -108, z: 42, bat: [-115.4, 42], bowl: [-100.5, 42] },
+  tubewell: { x: 56, z: -68, at: [56, -64.6] }, canal: { z: -56 },
+  fields: F0, fieldW: 28, fieldD: 18,
+  wood: { x: -70, z: -72, at: [-70, -68.5] }, quarry: { x: -70, z: -98, at: [-70, -93] },
+  gate: { x: 0, z: 64 },
 };
-// the lanes (polylines, width) and the pakka road
 export const ROADS = [
-  { pts: [[-95, 66], [95, 66]], w: 8, pakka: 1 },
-  { pts: [[0, 66], [0, 30], [0, 6]], w: 5 }, { pts: [[0, -6], [0, -28], [10, -34], [40, -34], [92, -34]], w: 5 },
-  { pts: [[-92, 2], [-40, 2], [-12, 0]], w: 4.6 }, { pts: [[12, 0], [40, 0], [70, 6], [92, 8]], w: 4.6 },
-  { pts: [[0, 30], [-18, 30], [-40, 32], [-58, 32]], w: 4 }, { pts: [[0, 30], [24, 32], [40, 30]], w: 4 },
-  { pts: [[-40, 2], [-46, -10], [-60, -6]], w: 3.6 }, { pts: [[40, 0], [40, -18]], w: 3.6 }, { pts: [[66, -34], [66, -54], [66, -74]], w: 4 },
-  { pts: [[8, 66], [8, 52]], w: 3.6 }, { pts: [[-40, 32], [-40, 46], [-40, 62]], w: 3.6 }, { pts: [[24, 32], [24, 40]], w: 3 },
-  { pts: [[-46, -10], [-46, -40], [-70, -44]], w: 3.4 }, { pts: [[-46, -40], [-40, -58]], w: 3.2 }, { pts: [[40, 30], [44, 40], [40, 52]], w: 3.4 },
+  { pts: [[-128, 74], [128, 74]], w: 9, pakka: 1 }, { pts: [[0, 74], [0, -54]], w: 8, pakka: 1 },
+  { pts: [[-88, -20], [88, -20]], w: 6 }, { pts: [[-128, 10], [128, 10]], w: 6 }, { pts: [[-88, 40], [88, 40]], w: 6 },
+  { pts: [[-88, -54], [-88, 74]], w: 5 }, { pts: [[88, -54], [88, 74]], w: 5 }, { pts: [[-88, -54], [88, -54]], w: 4 },
+  { pts: [[-60, -60], [64, -60]], w: 4 }, { pts: [[-16, -60], [-16, -108]], w: 4 }, { pts: [[16, -60], [16, -108]], w: 4 }, { pts: [[-60, -84], [64, -84]], w: 4 },
+  { pts: [[-60, -60], [-60, -100]], w: 4 }, { pts: [[88, -44], [100, -44]], w: 5 }, { pts: [[-108, 40], [-108, 74]], w: 4 },
 ];
+// building plots: homes along the lanes (12 x 12), shops along the bazaar (9 x 9), big plots in the north (16 x 14)
+export const PLOTS = [];
+{ let n = 0; const xs = [22, 35, 48, 61, 74];
+  for (const [z, rot] of [[-29, 0], [-11, 2], [1, 0], [19, 2], [31, 0], [49, 2]]) for (const sx of [-1, 1]) for (const x of xs) PLOTS.push({ id: 'h' + (++n), kind: 'home', x: sx * x, z, rot, w: 12, d: 12 });
+  n = 0; for (const z of [-9, 30, 49, 58]) for (const sx of [-1, 1]) PLOTS.push({ id: 's' + (++n), kind: 'shop', x: sx * 9.5, z, rot: sx < 0 ? 3 : 1, w: 9, d: 9 });
+  n = 0; for (const x of [-50, -30, 30, 50]) PLOTS.push({ id: 'b' + (++n), kind: 'big', x, z: -44, rot: 2, w: 16, d: 14 }); }
+// plots the village already uses (its own houses, your home, the mango garden, Mohan's stall, the kirana, the milk centre)
+export const TAKEN = new Set(['s5', 's6', 's7']);   // set again in buildVillage once the village houses stand
 const rect = (x0, z0, x1, z1, why) => ({ x0, z0, x1, z1, why });
 export const around = (x, z, w, d, why) => rect(x - w / 2, z - d / 2, x + w / 2, z + d / 2, why);
-// where the player may not build (roads, fields and places); the huts add themselves
+// where the player may not build: roads, fields, the fixed places (the village houses add themselves)
 export const BLOCKED = [];
 function roadRects() { for (const r of ROADS) for (let i = 0; i < r.pts.length - 1; i++) { const [a, b] = [r.pts[i], r.pts[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(L / 3); for (let k = 0; k <= n; k++) { const t = k / n, x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t; BLOCKED.push(around(x, z, r.w + 1, r.w + 1, 'On the road')); } } }
 roadRects();
 LAY.fields.forEach(([x, z]) => BLOCKED.push(around(x, z, LAY.fieldW + 2, LAY.fieldD + 2, 'On the fields')));
-for (const [k, w, d, why] of [['chaupal', 16, 16, 'The chaupal'], ['temple', 8, 8, 'The temple'], ['well', 5, 5, 'The well'], ['house', 16, 13, 'Your house'], ['mango', 6, 6, 'The mango tree'], ['stall', 7, 5, "Mohan's stall"], ['kirana', 9, 8, 'The kirana'], ['mandi', 18, 10, 'The mandi'], ['dairyShop', 9, 7, 'The dairy'], ['pen', 15, 11, 'The animal pen'], ['tubewell', 8, 8, 'The tube-well'], ['wood', 9, 7, 'The wood pile'], ['quarry', 12, 10, 'The quarry'], ['school', 14, 12, 'The school'], ['shed', 10, 8, 'The machine shed'], ['garage', 14, 12, 'The tractor shed'], ['gate', 14, 4, 'The village gate'], ['peacock', 6, 6, "The peacock's garden"]]) BLOCKED.push(around(LAY[k].x, LAY[k].z, w, d, why));
-BLOCKED.push(around(LAY.dairy.x, LAY.dairy.z, LAY.dairy.w + 4, LAY.dairy.d + 4, 'The dairy farm'), around(LAY.poultry.x, LAY.poultry.z, LAY.poultry.w + 4, LAY.poultry.d + 5, 'The poultry farm'), around(LAY.pond.x, LAY.pond.z, 2 * LAY.pond.r + 4, 2 * LAY.pond.r + 4, 'The pond'), rect(56, 50, 78, 66, 'The cricket ground'));
+for (const [k, w, d, why] of [['chaupal', 24, 24, 'The chowk'], ['temple', 10, 10, 'The temple'], ['gurudwara', 10, 10, 'The gurudwara'], ['well', 5, 5, 'The well'], ['mandi', 20, 12, 'The mandi'], ['tubewell', 8, 8, 'The tube-well'], ['wood', 9, 7, 'The wood yard'], ['quarry', 12, 10, 'The quarry'], ['school', 16, 14, 'The tree school'], ['garage', 16, 14, 'The tractor shed'], ['gate', 14, 4, 'The village gate'], ['peacock', 8, 8, "The peacock's garden"]]) BLOCKED.push(around(LAY[k].x, LAY[k].z, w, d, why));
+BLOCKED.push(around(LAY.dairy.x, LAY.dairy.z, LAY.dairy.w + 6, LAY.dairy.d + 6, 'The dairy farm'), around(LAY.poultry.x, LAY.poultry.z, LAY.poultry.w + 6, LAY.poultry.d + 6, 'The poultry farm'), around(LAY.pond.x, LAY.pond.z, 2 * LAY.pond.r + 6, 2 * LAY.pond.r + 6, 'The pond'), around(LAY.cricket.x, LAY.cricket.z, 22, 14, 'The cricket ground'), rect(-128, LAY.canal.z - 2, 128, LAY.canal.z + 2, 'The canal'));
 
 // ---------------- textures (Poly Haven, CC0) ----------------
 const TL = new THREE.TextureLoader(), TEX = {};
@@ -149,14 +159,14 @@ export function blobs(list) { const c = document.createElement('canvas'); c.widt
 
 // ---------------- ground and roads ----------------
 export function terrain() {
-  const g = new THREE.PlaneGeometry(520, 460, 130, 115), p = g.attributes.position, c = new Float32Array(p.count * 3), col = new THREE.Color(), A = new THREE.Color(0xf4fff0), B = new THREE.Color(0xffffe0), Dk = new THREE.Color(0xffd8a0);
+  const g = new THREE.PlaneGeometry(600, 520, 150, 130), p = g.attributes.position, c = new Float32Array(p.count * 3), col = new THREE.Color(), A = new THREE.Color(0xf4fff0), B = new THREE.Color(0xffffe0), Dk = new THREE.Color(0xffd8a0);
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = -p.getY(i), out = Math.max(Math.abs(x) - 100, z - 84, -86 - z, 0), n = 0.5 + 0.5 * Math.sin(x * 0.05 + 1.3) * Math.cos(z * 0.043);
+    const x = p.getX(i), z = -p.getY(i), out = Math.max(Math.abs(x) - 134, z - 90, -122 - z, 0), n = 0.5 + 0.5 * Math.sin(x * 0.05 + 1.3) * Math.cos(z * 0.043);
     p.setZ(i, out > 0 ? Math.min(30, out * out * 0.01) * (0.5 + n) + Math.sin(x * 0.04) * Math.min(out, 12) * 0.3 : 0);
-    const core = Math.max(0, 1 - Math.hypot(x * 0.8, (z - 14) * 1.1) / 60), dry = Math.max(0, Math.sin(x * 0.07 + 2) * Math.sin(z * 0.06) + 0.25 * Math.sin(x * 0.31 + z * 0.17)); col.copy(A).lerp(B, n * 0.6).lerp(Dk, Math.min(0.85, dry * 0.7 + core * 0.55)); c.set([col.r, col.g, col.b], i * 3);
+    const core = Math.max(0, 1 - Math.hypot(x * 0.7, (z - 10) * 1.0) / 80), dry = Math.max(0, Math.sin(x * 0.07 + 2) * Math.sin(z * 0.06) + 0.25 * Math.sin(x * 0.31 + z * 0.17)); col.copy(A).lerp(B, n * 0.6).lerp(Dk, Math.min(0.85, dry * 0.7 + core * 0.55)); c.set([col.r, col.g, col.b], i * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); g.rotateX(-PI / 2);
-  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 520 / 6, uv.getY(i) * 460 / 6);
+  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 600 / 6, uv.getY(i) * 520 / 6);
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: (TEX.grass || {}).d, normalMap: (TEX.grass || {}).n, vertexColors: true })); m.receiveShadow = true; return m;
 }
 // a road: a ribbon along a polyline with UVs in metres and soft edges that fade into the grass

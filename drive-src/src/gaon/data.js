@@ -35,13 +35,18 @@ export const PEN_SIZE = 14;   // animals that fit on your farm (dairy shed + pou
 // ---------------- buildings ----------------
 // w×d: footprint in grid cells (2 m each); cost: coins and materials; level: player level needed; fn: what it does
 export const CELL = 2;
-export const BUILDINGS = {
-  mud_house: { name: 'Mud House', cat: 'Homes', ico: '🛖', w: 3, d: 3, cost: { coins: 120, wood: 12 }, level: 1, pop: 4, happy: 2, fn: 'A home for a new village family (+4 people).' },
-  brick_house: { name: 'Brick House', cat: 'Homes', ico: '🏠', w: 4, d: 3, cost: { coins: 300, wood: 10, stone: 20 }, level: 3, pop: 6, happy: 4, fn: 'A strong pakka house (+6 people).' },
-  kirana: { name: 'Kirana Shop', cat: 'Shops', ico: '🏪', w: 3, d: 3, cost: { coins: 150, wood: 10, stone: 5 }, level: 1, happy: 5, fn: 'Mohan sells seeds and buys your produce for 10% more. Villagers order goods here.' },
-  dairy: { name: 'Dairy', cat: 'Production', ico: '🥛', w: 4, d: 3, cost: { coins: 400, wood: 20, stone: 10 }, level: 3, happy: 4, fn: 'Makes paneer from milk (2 milk → 1 paneer).' },
-  school: { name: 'Primary School', cat: 'Public', ico: '🏫', w: 5, d: 4, cost: { coins: 600, wood: 30, stone: 30 }, level: 4, happy: 10, fn: 'Masterji teaches the village children. Big happiness boost.' },
-  panchayat: { name: 'Panchayat Bhawan', cat: 'Public', ico: '🏛️', w: 5, d: 4, cost: { coins: 800, wood: 25, stone: 40 }, level: 5, happy: 10, fn: 'The Sarpanch holds the village meetings here.' },
+export const BUILDINGS = {   // plot: where it can stand (home 12x12, shop 9x9, big 16x14; decor anywhere)
+  mud_house: { name: 'Kutcha House', cat: 'Homes', ico: '🛖', plot: 'home', w: 5, d: 5, cost: { coins: 120, wood: 12 }, level: 1, pop: 4, happy: 2, fn: 'A mud house with a thatched roof (+4 people).' },
+  brick_house: { name: 'Pakka House', cat: 'Homes', ico: '🏠', plot: 'home', w: 5, d: 5, cost: { coins: 300, wood: 10, stone: 20 }, level: 3, pop: 6, happy: 4, fn: 'A strong brick house (+6 people).' },
+  kothi: { name: 'Kothi (2 floors)', cat: 'Homes', ico: '🏡', plot: 'home', w: 5, d: 5, cost: { coins: 700, wood: 20, stone: 40 }, level: 5, pop: 10, happy: 6, fn: 'A two-storey house with a roof terrace (+10 people).' },
+  haveli: { name: 'Haveli', cat: 'Homes', ico: '🏰', plot: 'home', w: 5, d: 5, cost: { coins: 1500, wood: 40, stone: 80 }, level: 8, pop: 14, happy: 10, fn: 'A grand haveli with jharokhas (+14 people).' },
+  kirana: { name: 'Kirana Shop', cat: 'Shops', ico: '🏪', plot: 'shop', w: 4, d: 4, cost: { coins: 150, wood: 10, stone: 5 }, level: 1, happy: 5, fn: 'Mohan sells seeds and buys your produce for 10% more. Villagers order goods here.' },
+  dhaba: { name: 'Chai Dhaba', cat: 'Shops', ico: '☕', plot: 'shop', w: 4, d: 4, cost: { coins: 250, wood: 15, stone: 5 }, level: 2, happy: 6, income: 4, fn: 'Hot chai and paratha. Earns coins every few minutes.' },
+  mithai: { name: 'Mithai Shop', cat: 'Shops', ico: '🍬', plot: 'shop', w: 4, d: 4, cost: { coins: 400, wood: 15, stone: 15 }, level: 4, happy: 8, income: 6, fn: 'Laddoo, jalebi, barfi! Earns coins every few minutes.' },
+  chakki: { name: 'Atta Chakki', cat: 'Production', ico: '⚙️', plot: 'shop', w: 4, d: 4, cost: { coins: 450, wood: 20, stone: 20 }, level: 4, happy: 4, income: 5, fn: 'Grinds wheat into atta for the village. Earns coins.' },
+  dairy: { name: 'Dairy (Paneer)', cat: 'Production', ico: '🥛', plot: 'shop', w: 4, d: 4, cost: { coins: 400, wood: 20, stone: 10 }, level: 3, happy: 4, fn: 'Makes paneer from milk (2 milk → 1 paneer).' },
+  school: { name: 'Primary School', cat: 'Public', ico: '🏫', plot: 'big', w: 7, d: 6, cost: { coins: 600, wood: 30, stone: 30 }, level: 4, happy: 10, fn: 'Masterji teaches the village children. Big happiness boost.' },
+  panchayat: { name: 'Panchayat Bhawan', cat: 'Public', ico: '🏛️', plot: 'big', w: 7, d: 6, cost: { coins: 800, wood: 25, stone: 40 }, level: 5, happy: 10, fn: 'The Sarpanch holds the village meetings here.' },
   tree: { name: 'Neem Tree', cat: 'Decor', ico: '🌳', w: 1, d: 1, cost: { coins: 15 }, level: 1, happy: 1, fn: 'Shade and fresh air.' },
   flowers: { name: 'Flower Bed', cat: 'Decor', ico: '🌺', w: 1, d: 1, cost: { coins: 20 }, level: 1, happy: 1, fn: 'Marigolds and roses.' },
   lamp: { name: 'Street Light', cat: 'Decor', ico: '💡', w: 1, d: 1, cost: { coins: 40, stone: 2 }, level: 2, happy: 1, fn: 'Lights up the lane at night.' },
