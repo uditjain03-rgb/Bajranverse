@@ -8,7 +8,7 @@ export const SAVE_VERSION = 1;
 export const PLOTS = 6;
 export const MAX_ORDERS = 3;
 // the area where buildings may be placed (world metres) and the start of the game
-export const WORLD = { x0: -46, x1: 46, z0: -40, z1: 36 };
+export const WORLD = { x0: -92, x1: 92, z0: -78, z1: 62 };
 
 export function newGame(seed = (Date.now() % 100000) + 1) {
   return {
@@ -118,10 +118,11 @@ export function collect(s, uid, now) {
 
 // ---------------- market ----------------
 export const sellPrice = (s, item) => Math.floor((ITEMS[item].sell || 0) * (has(s, 'kirana') ? 1.1 : 1));
-export function sell(s, item, n = 1) {
+// bonus: the mandi pays a little more when you bring a full trolley or cart (at most +25%)
+export function sell(s, item, n = 1, bonus = 1) {
   const I = ITEMS[item]; if (!I || !I.sell) return fail('Mohan does not buy that');
   n = okInt(n); if (n < 1 || count(s, item) < n) return fail('Not enough ' + (I ? I.name.toLowerCase() : 'items'));
-  const out = res(), price = sellPrice(s, item) * n; s.inv[item] -= n; give(s, 'coins', price, out); s.stats.sold += n; addXp(s, Math.max(1, Math.round(n / 2)), out); out.price = price; emit(s, 'sell', item, n, out); return out;
+  const out = res(), price = Math.floor(sellPrice(s, item) * n * Math.min(1.25, Math.max(1, +bonus || 1))); s.inv[item] -= n; give(s, 'coins', price, out); s.stats.sold += n; addXp(s, Math.max(1, Math.round(n / 2)), out); out.price = price; emit(s, 'sell', item, n, out); return out;
 }
 export function buy(s, item, n = 1) {
   const I = ITEMS[item]; if (!I || !I.buy) return fail('Not for sale');
@@ -136,7 +137,7 @@ export function makePaneer(s) {
 
 // ---------------- villager orders ----------------
 export function refreshOrders(s, now) {
-  let added = 0; if (!s.done.includes('q8') && s.q.i < 8) return added;   // orders start once the kirana quest is reached
+  let added = 0; const qi = QUESTS.findIndex(q => q.id === 'q8'); if (!s.done.includes('q8') && s.q.i < qi) return added;   // orders start once the kirana quest is reached
   while (s.orders.length < MAX_ORDERS && now >= s.nextOrderAt) {
     const busy = new Set(s.orders.map(o => o.npc)), pool = ORDER_POOL.filter(o => !busy.has(o.npc) && (o.item !== 'fish' || s.done.includes('f2')) && (o.item !== 'mango' || s.done.includes('f3')) && (o.item !== 'milk' || s.animals.some(a => a.kind !== 'chicken')) && (o.item !== 'eggs' || s.animals.some(a => a.kind === 'chicken')) && (!CROPS[o.item] || CROPS[o.item].level <= level(s)));
     if (!pool.length) break;

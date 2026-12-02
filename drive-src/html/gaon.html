@@ -9,7 +9,7 @@
 :root { --dark: #3a2410; --b1: #ffb84a; --wood: #e88a1a; --wood2: #b85a0a; --cream: #fff6e4; --cream2: #ffe8c0; --pill: rgba(58,36,16,.72); --shade: rgba(58,36,16,.55); }
 html, body { background: #7ab84a; }
 #hud .pill { font-size: 16px; padding: 4px 10px; border-width: 3px; }
-#res { position: absolute; left: 70px; right: 10px; top: calc(10px + var(--sat)); display: flex; flex-wrap: wrap; gap: 5px; pointer-events: none; }
+#res { position: absolute; left: 70px; right: 126px; top: calc(10px + var(--sat)); display: flex; flex-wrap: wrap; gap: 5px; pointer-events: none; }
 #res .pill b { font-weight: 700; }
 #lvlB { position: absolute; left: 10px; top: calc(8px + var(--sat)); width: 54px; height: 54px; border-radius: 50%; border: 4px solid var(--dark); background: radial-gradient(#ffd86a, #e88a1a); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 22px; color: #fff; -webkit-text-stroke: 3px var(--dark); paint-order: stroke fill; pointer-events: auto; }
 #lvlB small { font-size: 10px; -webkit-text-stroke: 2px var(--dark); margin-top: -3px; }
@@ -19,11 +19,34 @@ html, body { background: #7ab84a; }
 #quest b { display: block; font-size: 15px; } #quest span { display: block; font-size: 13px; line-height: 1.25; margin-top: 2px; } #quest .bar { height: 8px; border-radius: 4px; background: #e8d8b8; margin-top: 5px; overflow: hidden; } #quest .bar i { display: block; height: 100%; background: linear-gradient(90deg, #8ae04a, #3f9a1a); }
 #quest .show { display: inline-block; margin-top: 6px; font: 700 13px Fredoka, sans-serif; background: radial-gradient(#ffe066, #ff9a1a); border: 3px solid var(--dark); border-radius: 12px; padding: 3px 10px; color: var(--dark); }
 #quest.done { animation: pop .4s; }
-#btns { position: absolute; right: 10px; bottom: calc(14px + var(--sab)); display: flex; gap: 8px; pointer-events: none; }
+#btns { position: absolute; right: 10px; bottom: calc(14px + var(--sab)); display: flex; gap: 6px; pointer-events: none; }
+#btns .hb { width: 56px; height: 56px; font-size: 22px; border-radius: 16px; }
 .hb { pointer-events: auto; width: 64px; height: 64px; border-radius: 20px; border: 4px solid var(--dark); background: linear-gradient(#fff6e4, #e8c890); font-size: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 4px 0 var(--dark); color: var(--dark); padding: 0; }
 .hb small { font-size: 10px; font-family: 'Fredoka'; font-weight: 700; margin-top: 1px; }
 .hb:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--dark); }
 #buildB { background: radial-gradient(#ffd86a, #ff9a1a); }
+#joy { position: absolute; left: calc(18px + var(--sal, 0px)); bottom: calc(22px + var(--sab)); width: 136px; height: 136px; border-radius: 50%; background: rgba(255,246,228,.22); border: 4px solid rgba(58,36,16,.55); pointer-events: auto; touch-action: none; }
+#knob { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; background: radial-gradient(#fff6e4, #e8c890); border: 4px solid var(--dark); }
+#acts { position: absolute; right: 12px; bottom: calc(96px + var(--sab)); display: flex; flex-direction: column-reverse; gap: 10px; align-items: flex-end; pointer-events: none; }
+#acts button { pointer-events: auto; min-width: 78px; height: 78px; border-radius: 39px; border: 4px solid var(--dark); background: radial-gradient(#c8ff8a, #4ab01a); color: #fff; font: 700 30px Fredoka, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 5px 0 var(--dark); padding: 0 10px; animation: bub .25s cubic-bezier(.3,1.6,.6,1); }
+#acts button small { font-size: 11px; -webkit-text-stroke: 2px var(--dark); paint-order: stroke fill; margin-top: -2px; white-space: nowrap; }
+#acts button[disabled] { filter: grayscale(1); opacity: .6; }
+#acts .what { font: 700 14px Fredoka, sans-serif; color: #fff; -webkit-text-stroke: 3px var(--dark); paint-order: stroke fill; }
+#mini2 { position: absolute; right: 10px; top: calc(56px + var(--sat)); width: 108px; height: 108px; border-radius: 50%; border: 4px solid var(--dark); background: #7aa84a; pointer-events: auto; }
+#drive { position: absolute; inset: 0; display: none; pointer-events: none; }
+#hud.driving #drive { display: block; } #hud.driving #joy, #hud.driving #acts, #hud.driving #btns { display: none; } #hud.driving #quest { transform: scale(.82); transform-origin: top left; opacity: .9; }
+#wheel { position: absolute; left: calc(14px + var(--sal, 0px)); bottom: calc(18px + var(--sab)); width: 150px; height: 150px; border-radius: 50%; border: 14px solid #2a2a2e; box-shadow: 0 0 0 4px var(--dark), inset 0 0 0 4px #5a5a60; pointer-events: auto; touch-action: none; background: radial-gradient(circle, #3a3a40 0 18%, transparent 19%); }
+#wheel::before { content: ''; position: absolute; left: 50%; top: -4px; bottom: -4px; width: 12px; margin-left: -6px; background: #2a2a2e; border-radius: 6px; } #wheel::after { content: ''; position: absolute; top: 50%; left: -4px; right: -4px; height: 12px; margin-top: -6px; background: #2a2a2e; border-radius: 6px; }
+.pedal { position: absolute; bottom: calc(18px + var(--sab)); width: 76px; height: 116px; border-radius: 14px; border: 4px solid var(--dark); background: repeating-linear-gradient(#c8ccd0 0 10px, #8a9098 10px 14px); pointer-events: auto; touch-action: none; font: 700 13px Fredoka, sans-serif; color: var(--dark); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; box-shadow: 0 5px 0 var(--dark); }
+.pedal.on { transform: translateY(4px) scaleY(.96); box-shadow: 0 1px 0 var(--dark); }
+#gas { right: 16px; height: 130px; } #brake { right: 104px; }
+#dbtns { position: absolute; right: 12px; bottom: calc(160px + var(--sab)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+#dbtns button { pointer-events: auto; width: 70px; height: 62px; border-radius: 18px; border: 4px solid var(--dark); background: linear-gradient(#fff6e4, #e8c890); font: 700 24px Fredoka, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 4px 0 var(--dark); color: var(--dark); padding: 0; }
+#dbtns button small { font-size: 9.5px; } #dbtns button.on { background: radial-gradient(#c8ff8a, #4ab01a); }
+#speedo { position: absolute; left: 50%; bottom: calc(24px + var(--sab)); transform: translateX(-50%); font: 700 22px Fredoka, sans-serif; color: #fff; -webkit-text-stroke: 4px var(--dark); paint-order: stroke fill; text-align: center; }
+#speedo small { display: block; font-size: 13px; }
+#workBar { position: absolute; left: 50%; top: calc(236px + var(--sat)); transform: translateX(-50%); width: 220px; display: none; background: rgba(255,246,228,.95); border: 4px solid var(--dark); border-radius: 14px; padding: 5px 10px; font: 700 14px Fredoka, sans-serif; color: var(--dark); text-align: center; }
+#workBar.show { display: block; } #workBar .bar { height: 10px; border-radius: 5px; background: #e8d8b8; margin-top: 4px; overflow: hidden; } #workBar .bar i { display: block; height: 100%; background: linear-gradient(90deg, #8ae04a, #3f9a1a); width: 0; }
 #bubble { position: absolute; left: 0; top: 0; display: none; transform: translate(-50%, -100%); pointer-events: auto; flex-direction: column; align-items: center; gap: 6px; z-index: 5; }
 #bubble.show { display: flex; animation: bub .25s cubic-bezier(.3,1.6,.6,1); }
 @keyframes bub { from { transform: translate(-50%, -100%) scale(.3); } to { transform: translate(-50%, -100%) scale(1); } }
@@ -48,7 +71,7 @@ html, body { background: #7ab84a; }
 .fly { position: absolute; font-size: 26px; transition: transform .7s cubic-bezier(.5,-0.3,.7,1), opacity .2s .6s; will-change: transform; }
 #res .pill.bump { animation: pop .3s; }
 #game { position: absolute; left: 0; right: 0; bottom: calc(110px + var(--sab)); display: none; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
-#hud.mini #game { display: flex; } #hud.mini #btns, #hud.mini #quest { display: none; }
+#hud.mini #game { display: flex; } #hud.mini #btns, #hud.mini #quest, #hud.mini #joy, #hud.mini #acts { display: none; }
 #gameMsg { background: rgba(255,246,228,.96); border: 4px solid var(--dark); border-radius: 14px; padding: 6px 14px; font: 700 18px Fredoka, sans-serif; color: var(--dark); text-align: center; }
 #bigB { pointer-events: auto; width: 128px; height: 128px; border-radius: 50%; border: 5px solid var(--dark); background: radial-gradient(#c8ff8a, #4ab01a); font: 700 24px Fredoka, sans-serif; color: #fff; -webkit-text-stroke: 3px var(--dark); paint-order: stroke fill; box-shadow: 0 6px 0 var(--dark); }
 #bigB.hot { background: radial-gradient(#ffe066, #ff4a1a); animation: pulse .45s infinite alternate; }
@@ -83,14 +106,19 @@ html, body { background: #7ab84a; }
 <div id="hud" class="hidden">
   <button id="lvlB">1<small>LEVEL</small></button><div id="xpBar"><i></i></div>
   <div id="res"></div>
+  <canvas id="mini2" width="216" height="216"></canvas>
   <div id="quest"></div>
   <div id="says"></div>
   <div id="bubble"></div><div id="edge">⭐</div><div id="hand">👆</div>
   <div id="pops"></div>
   <div id="banner"></div>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="acts"></div>
   <div id="btns">
-    <button class="hb" id="meB">🏠<small>ME</small></button><button class="hb" id="bagB">🎒<small>BAG</small></button><button class="hb" id="buildB">🔨<small>BUILD</small></button><button class="hb" id="menuB">☰<small>MENU</small></button>
+    <button class="hb" id="mapB">🗺️<small>MAP</small></button><button class="hb" id="bagB">🎒<small>BAG</small></button><button class="hb" id="buildB">🔨<small>BUILD</small></button><button class="hb" id="menuB">☰<small>MENU</small></button>
   </div>
+  <div id="drive"><div id="wheel"></div><div class="pedal" id="brake">BRAKE</div><div class="pedal" id="gas">GAS</div><div id="dbtns"><button id="toolB">⬇️<small>LOWER</small></button><button id="exitB">🚪<small>GET OFF</small></button></div><div id="speedo">0<small>km/h</small></div></div>
+  <div id="workBar"></div>
   <div id="game"><div id="gameMsg"></div><button id="bigB">GO!</button><button id="quitB">✖ STOP</button></div>
   <div id="buildInfo"></div>
   <div id="buildBar"><button class="btn" id="rotB">↻ TURN</button><button class="btn green" id="okB">✔ BUILD</button><button class="btn" id="noB">✖</button></div>

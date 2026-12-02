@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../src/gaon/logic.js';
-import { QUESTS, BUILDINGS, CROPS } from '../src/gaon/data.js';
+import { QUESTS, BUILDINGS, CROPS, PEN_SIZE } from '../src/gaon/data.js';
 
 const T0 = 1_000_000;
 test('a new game starts on the first quest with positive money', () => {
@@ -44,7 +44,7 @@ test('animals: feed, wait, collect; the pen has a size', () => {
   assert.ok(L.buyAnimal(s, 'cow', T0).ok); const a = s.animals[0];
   assert.equal(L.collect(s, a.uid, T0).ok, false); assert.ok(L.feed(s, a.uid, T0).ok); assert.equal(L.feed(s, a.uid, T0).ok, false);
   assert.equal(L.collect(s, a.uid, T0 + 1000).ok, false); assert.ok(L.collect(s, a.uid, T0 + 91000).ok); assert.equal(L.count(s, 'milk'), 1);
-  for (let i = 0; i < 10; i++) L.buyAnimal(s, 'chicken', T0); assert.equal(s.animals.length, 6);
+  for (let i = 0; i < 20; i++) L.buyAnimal(s, 'chicken', T0); assert.equal(s.animals.length, PEN_SIZE);
 });
 test('placement: grid snap, inside the village, no overlaps, rotation swaps the footprint, cost only on success', () => {
   const s = L.newGame(5); s.xp = 10000; s.coins = 5000; s.inv.wood = 100; s.inv.stone = 100;
@@ -64,22 +64,23 @@ test('quests: progress from real events, rewards paid once, chain continues', ()
   L.event(s, 'reach', 'house'); assert.equal(s.coins, c + QUESTS[0].reward.coins, 'no second reward');
   s.inv.wood = 10; s.inv.stone = 5; assert.ok(L.repair(s, 'house').ok); assert.equal(L.quest(s).id, 'q3'); assert.equal(L.repair(s, 'house').ok, false);
   L.clearPlot(s, 0); assert.equal(L.quest(s).id, 'q4'); L.plant(s, 0, 'wheat', T0); assert.equal(L.quest(s).id, 'q5');
-  L.water(s, 0, T0); L.harvest(s, 0, T0 + 60000); assert.equal(L.quest(s).id, 'q6');
+  L.water(s, 0, T0); L.harvest(s, 0, T0 + 60000); assert.equal(L.quest(s).id, 's1');
+  L.event(s, 'plough'); assert.equal(L.quest(s).id, 'q6');
 });
 test('fun: fish, mangoes, cricket runs count for their missions', () => {
-  const s = L.newGame(5); s.done = QUESTS.slice(0, 10).map(q => q.id); s.q = { i: 10, n: 0, id: 'f1' };
+  const s = L.newGame(5), fi = QUESTS.findIndex(q => q.id === 'f1'); s.done = QUESTS.slice(0, fi).map(q => q.id); s.q = { i: fi, n: 0, id: 'f1' };
   L.event(s, 'pet'); assert.equal(L.quest(s).id, 'f2'); L.found(s, 'fish', { fish: 1 }); L.found(s, 'fish', { fish: 1 }); assert.equal(L.count(s, 'fish'), 2); assert.equal(L.quest(s).id, 'f3');
   L.found(s, 'mango', { mango: 3 }); assert.equal(s.q.n, 3); L.found(s, 'mango', { mango: 2 }); assert.equal(L.quest(s).id, 'q11');
   const c = s.coins; L.cricket(s, 4); assert.equal(s.coins, c + 12);
 });
 test('a save from before new missions were added lands on the right mission', () => {
-  const old = { v: 1, done: QUESTS.slice(0, 10).map(q => q.id), q: { i: 10, n: 0 } }; const s = L.deserialize(old); assert.equal(L.quest(s).id, 'f1');
+  const old = { v: 1, done: QUESTS.slice(0, QUESTS.findIndex(q => q.id === 'f1')).map(q => q.id), q: { i: 12, n: 0 } }; const s = L.deserialize(old); assert.equal(L.quest(s).id, 'f1');
 });
 test('orders: appear after the kirana quest, need the goods, pay once', () => {
   const s = L.newGame(5); assert.equal(L.refreshOrders(s, T0), 0);
-  s.q.i = 8; s.xp = 10000; assert.equal(L.refreshOrders(s, T0), 1); L.refreshOrders(s, T0 + 30000); L.refreshOrders(s, T0 + 60000); L.refreshOrders(s, T0 + 90000); assert.equal(s.orders.length, L.MAX_ORDERS);
+  const k9 = QUESTS.findIndex(q => q.id === 'q9'); s.q.i = k9; s.q.id = 'q9'; s.xp = 10000; assert.equal(L.refreshOrders(s, T0), 1); L.refreshOrders(s, T0 + 30000); L.refreshOrders(s, T0 + 60000); L.refreshOrders(s, T0 + 90000); assert.equal(s.orders.length, L.MAX_ORDERS);
   const o = s.orders[0]; assert.equal(L.fulfil(s, o.uid, T0).ok, false); s.inv[o.item] = o.n; const c = s.coins;
-  assert.ok(L.fulfil(s, o.uid, T0).ok); assert.equal(s.coins, c + o.reward + QUESTS[8].reward.coins); assert.equal(L.fulfil(s, o.uid, T0).ok, false);
+  assert.ok(L.fulfil(s, o.uid, T0).ok); assert.equal(s.coins, c + o.reward + QUESTS[k9].reward.coins); assert.equal(L.fulfil(s, o.uid, T0).ok, false);
 });
 test('saves: round trip, damaged and hostile saves are repaired', () => {
   const s = L.newGame(5); s.coins = 777; s.inv.wheat = 4; s.buildings.push({ uid: 3, id: 'school', x: 10, z: 10, rot: 1 }); s.uid = 4;

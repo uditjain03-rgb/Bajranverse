@@ -11,6 +11,7 @@
     "three": "0.170.0"
   },
   "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
     "esbuild": "0.24.0",
     "javascript-obfuscator": "4.1.1"
   }

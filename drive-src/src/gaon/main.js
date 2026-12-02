@@ -1,28 +1,31 @@
-// APNA GAON – Build Your Dream Village. By BajrangVerse Studios.
-// A cosy village builder you play by tapping: drag to look around, pinch to zoom, tap anything (a field, the wood pile,
-// the well, a villager, Moti the dog, a naughty goat) and your character runs there and does the job with a real tool.
-// Rules: logic.js (tested) · data: data.js · buildings: models.js · the cast: chars.js · the map: world.js.
+// APNA GAON – Village Farming Simulator. By BajrangVerse Studios.
+// Walk your village (joystick, or tap where to go), drive the tractor with a plough or a seed drill over your fields,
+// harvest with the combine, take the bullock cart to the mandi, milk the cows at the dairy, collect eggs at the poultry
+// farm, and help the villagers. Rules: logic.js (tested) · data.js · villagers: humans.js · animals: animals.js ·
+// machines: vehicles.js · the map: village.js · buildings you place: models.js.
 import * as THREE from 'three';
 import { renderer, scene, cam, hemi, sun, rim, E, $, Q, PI, clamp, damp, rnd, pick, puff, popText, banner, startLoop, loadBin, setQuality, project } from '../common/engine.js';
 import { flatBend, mergeStatic, setVertexLit } from '../common/gfx.js';
-import { setKits, nat } from '../common/track.js';
 import { Audio } from '../common/audio.js';
 import { Music } from '../common/music.js';
-import { makeCar } from '../common/cars.js';
 import { cloudTex } from '../common/sea.js';
+import { setKits } from '../common/track.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { makePrefs, openModal, closeModal, modalOpen, onAdDone, adReady, rewardAd, vibrate, settingsPanel } from '../common/ui.js';
 import * as L from './logic.js';
 import { ITEMS, CROPS, ANIMALS, BUILDINGS, BUILD_CATS, REPAIRS, NPCS, QUESTS, CHAPTERS, PEN_SIZE, xpFor } from './data.js';
 import * as M from './models.js';
 import * as C from './chars.js';
-import { LAY, ROADS, BLOCKED, BOUND, around, markGrid, findPath, walkable, ground, meadow } from './world.js';
+import * as H from './humans.js';
+import * as A from './animals.js';
+import * as V from './vehicles.js';
+import { LAY, ROADS, BLOCKED, BOUND, around, markGrid, findPath, walkable, terrain, roadMesh, loadTextures, texMat, mudHut, brickHouse, charpai, haystack, strawStack, pole, tinShed, treeLayer, blobs, setSeed } from './village.js';
 
-flatBend(); setVertexLit(false);   // real per-pixel light and sun shadows for the close village view
+flatBend(); setVertexLit(false);
 const PF = makePrefs('apnagaon_v1', { game: null, set: { sound: true, music: true, vib: true, hi: true } });
 let S = L.deserialize(PF.game);
 setQuality(PF.set.hi ? 2 : 0); Audio.setMuted(!PF.set.sound);
-Music.config({ title: 'gaon_jalandhar', day: 'gaon_vadodora', chill: 'gaon_lotus', chaos: 'gaon_chaos', duck: 'gaon_duck', parade: 'gaon_parade', win: 'bv_win' }, { gaon_jalandhar: 0.75, gaon_vadodora: 0.6, gaon_lotus: 0.6, gaon_chaos: 0.6, gaon_duck: 0.65, gaon_parade: 0.7, bv_win: 0.85 });
+Music.config({ title: 'gaon_jalandhar', day: 'gaon_vadodora', chill: 'gaon_lotus', chaos: 'gaon_chaos', duck: 'gaon_duck', parade: 'gaon_parade', win: 'bv_win' }, { gaon_jalandhar: 0.75, gaon_vadodora: 0.55, gaon_lotus: 0.6, gaon_chaos: 0.6, gaon_duck: 0.65, gaon_parade: 0.7, bv_win: 0.85 });
 let curMusic = '', musicBase = 'day';
 const music = n => { if (!PF.set.music || !n) { Music.stop(); curMusic = ''; return; } Audio.resume(); if (n === curMusic) return; curMusic = n; Music.play(n); };
 const sfx = (n, d, a) => { if (PF.set.sound) Audio.sfx(n, d, a); };
@@ -30,341 +33,404 @@ const vib = ms => vibrate(PF, ms);
 const now = () => Date.now();
 const _p = new THREE.Vector3(), _q = new THREE.Vector3();
 const dampA = (a, b, k, dt) => { const d = ((b - a + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI; return a + d * (1 - Math.exp(-k * dt)); };
-let P = null, saveT = 0;
-function save() { S.player.x = me.x; S.player.z = me.z; S.player.ry = me.ry; PF.game = JSON.parse(L.serialize(S)); PF.save(); }
-const G = { state: 'load', t: 0, grow: [], mini: null, ev: null, evT: 50 };
+let saveT = 0;
+const G = { state: 'load', t: 0, grow: [], mini: null, ev: null, evT: 60, leaving: [] };
+function save() { if (!me) return; S.player.x = me.x; S.player.z = me.z; S.player.ry = me.ry; PF.game = JSON.parse(L.serialize(S)); PF.save(); }
 
-// ---------------- light: a warm sunny afternoon with real soft shadows ----------------
+// ---------------- light: warm afternoon sun with soft shadows ----------------
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMappingExposure = 1.0;
-hemi.color.set(0xdcecff); hemi.groundColor.set(0x7a8a4a); hemi.intensity = 1.25;
-sun.color.set(0xfff0d8); sun.intensity = 2.7; sun.castShadow = true; rim.intensity = 0.35;
+hemi.color.set(0xdcecff); hemi.groundColor.set(0x8a8060); hemi.intensity = 1.05; sun.color.set(0xfff0d8); sun.intensity = 2.3; sun.castShadow = true; rim.intensity = 0.3;
 function shadowSize() { const s = PF.set.hi ? 2048 : 1024; sun.shadow.mapSize.set(s, s); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
-shadowSize(); Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 120 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
-// the shared village models are standard materials: swap them for cheaper Lambert (per pixel, with shadows)
+shadowSize(); Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 120 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
 const lamb = new Map();
-function lambertize(root, cast = true, recv = true) {
-  root.traverse(o => { if (!o.isMesh) return; o.castShadow = cast; o.receiveShadow = recv; const f = m => { if (!m || !m.isMeshStandardMaterial) return m; let n = lamb.get(m); if (!n) { n = new THREE.MeshLambertMaterial({ color: m.color, map: m.map, vertexColors: m.vertexColors, side: m.side, transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, emissive: m.emissive, emissiveMap: m.emissiveMap }); n.userData = m.userData; lamb.set(m, n); } return n; }; o.material = Array.isArray(o.material) ? o.material.map(f) : f(o.material); });
-  return root;
-}
+function lambertize(root, cast = true, recv = true) { root.traverse(o => { if (!o.isMesh) return; o.castShadow = cast; o.receiveShadow = recv; const f = m => { if (!m || !m.isMeshStandardMaterial) return m; let n = lamb.get(m); if (!n) { n = new THREE.MeshLambertMaterial({ color: m.color, map: m.map, vertexColors: m.vertexColors, side: m.side, transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, emissive: m.emissive, emissiveMap: m.emissiveMap }); n.userData = m.userData; lamb.set(m, n); } return n; }; o.material = Array.isArray(o.material) ? o.material.map(f) : f(o.material); }); return root; }
 
-// ---------------- the static village ----------------
+// ---------------- building the village ----------------
 const world = new THREE.Group(); scene.add(world);
 const dyn = new THREE.Group(); scene.add(dyn);
-const colliders = [];
-const rect = (x0, z0, x1, z1) => ({ x0, z0, x1, z1 });
+const colliders = [], flags = [];
 function put(o, x, z, ry = 0, coll, parent = world) { o.position.set(x, 0, z); o.rotation.y = ry; parent.add(o); if (coll) colliders.push(coll); return o; }
-// trees in the village fade when they stand between the camera and the spot you are looking at
-const fades = [];
-function fadeable(o, r) { fades.push({ o, r, k: 1, tr: false }); return o; }
-function updateFades(dt) {
-  const cx = cam.position.x, cz = cam.position.z, tx = me.x, tz = me.z, dx = tx - cx, dz = tz - cz, L2 = dx * dx + dz * dz;
-  for (const f of fades) {
-    const ox = f.o.position.x, oz = f.o.position.z, t = ((ox - cx) * dx + (oz - cz) * dz) / L2, d = Math.hypot(ox - (cx + dx * t), oz - (cz + dz * t));
-    const near = G.state === 'play' && ((t > -0.25 && t < 1.15 && d < f.r + 2) || Math.hypot(ox - me.x, oz - me.z) < f.r * 0.8 && oz > me.z), want = near ? 0.28 : 1;
-    if (f.k === want) continue; f.k = damp(f.k, want, 8, dt); if (Math.abs(f.k - want) < 0.03) f.k = want;
-    const tr = f.k < 1; f.o.traverse(q => { if (!q.isMesh) return; if (!q.userData.own) { q.material = Array.isArray(q.material) ? q.material.map(m => m.clone()) : q.material.clone(); q.userData.own = 1; } const ms = Array.isArray(q.material) ? q.material : [q.material]; for (const m of ms) { m.opacity = f.k; if (tr !== f.tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; } } q.castShadow = !tr; }); f.tr = tr;
+const ROOFS = []; function roof(w, d, h, x, z) { ROOFS.push({ x0: x - w / 2 - 0.8, x1: x + w / 2 + 0.8, z0: z - d / 2 - 1, z1: z + d / 2 + 1, h }); }
+const rot = (w, d, ry) => Math.abs(Math.sin(ry)) > 0.7 ? [d, w] : [w, d];
+let sky = null, pondWater = null, gateObj = null, mangoFruit = [];
+const TREES = {}, treeSpots = {};
+function treeAt(kind, x, z, s = 1, block = true) { (treeSpots[kind] = treeSpots[kind] || []).push([x, z, s]); if (block) { colliders.push({ x, z, r: 0.5 * s }); BLOCKED.push(around(x, z, 3, 3, 'A tree is here')); } }
+const freeAt = (x, z, m) => !BLOCKED.some(b => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m);
+const freeRect = (x, z, w, d, m = 0.3) => !BLOCKED.some(b => x + w / 2 + m > b.x0 && x - w / 2 - m < b.x1 && z + d / 2 + m > b.z0 && z - d / 2 - m < b.z1);
+function buildVillage() {
+  setSeed(5);
+  scene.add(terrain());
+  for (const r of ROADS) world.add(roadMesh(r, r.pakka ? 0.04 : 0.03));
+  // the chaupal: a stone platform round the big old tree, charpais, the temple and the well
+  { const c = LAY.chaupal, pl = new THREE.Mesh(new THREE.CylinderGeometry(8, 8.3, 0.25, 32), texMat('stone', 0xd8d0c0)); pl.position.set(c.x, 0.12, c.z); pl.receiveShadow = true; world.add(pl); const ch = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 0.7, 24), texMat('stone', 0xc8b8a0)); ch.position.set(LAY.bigTree.x, 0.35, LAY.bigTree.z); ch.castShadow = ch.receiveShadow = true; world.add(ch); colliders.push({ x: LAY.bigTree.x, z: LAY.bigTree.z, r: 3.2 }); treeAt('jacaranda_tree', LAY.bigTree.x, LAY.bigTree.z, 0.85, false); }
+  for (const [x, z, r] of [[-1, 3.5, 0.2], [3.5, -3, 1.4], [-12, 6, 0.5]]) put(charpai(), x, z, r);
+  put(lambertize(M.shrine()), LAY.temple.x, LAY.temple.z, 0, around(LAY.temple.x, LAY.temple.z, 3, 3)).scale.setScalar(1.5);
+  // houses along the lanes: mud huts and pakka houses facing the lane, with charpais, haystacks and tethered animals
+  let n = 0;
+  for (const r of ROADS) { if (r.pakka) continue; for (let i = 0; i < r.pts.length - 1; i++) { const [a, b] = [r.pts[i], r.pts[i + 1]], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L2, dz = (b[1] - a[1]) / L2; for (let t = 6; t < L2 - 4; t += rnd(9, 13)) for (const sd of [-1, 1]) {
+    const x0 = a[0] + dx * t, z0 = a[1] + dz * t, nx = -dz * sd, nz = dx * sd, pakka = Math.random() < 0.3, h = pakka ? brickHouse() : mudHut(), [w, d] = h.userData.size, off = r.w / 2 + d / 2 + 1.2, x = x0 + nx * off, z = z0 + nz * off;
+    const ry = Math.atan2(-nx, -nz), [fw, fd] = rot(w, d, ry);
+    if (Math.abs(x) > 88 || z < -74 || z > 60 || !freeRect(x, z, fw, fd, 0.4)) continue; put(h, x, z, ry); const [cw, cd] = rot(w - 1, d - 1.2, ry); colliders.push(around(x, z, cw, cd)); BLOCKED.push(around(x, z, w + 2, d + 2, "A villager's home")); n++;
+    const fx = x - nx * (d / 2 + 1.0), fz = z - nz * (d / 2 + 1.0), tx = dz * sd, tz = -dx * sd;
+    if (Math.random() < 0.35) put(charpai(), fx + tx * (w * 0.3), fz + tz * (w * 0.3), ry + 0.2);
+    if (Math.random() < 0.3) { const hx = x + tx * (w / 2 + 1.8), hz = z + tz * (w / 2 + 1.8); if (freeAt(hx, hz, 1.5)) { put(haystack(rnd(0.7, 1)), hx, hz, 0, { x: hx, z: hz, r: 1.2 }); BLOCKED.push(around(hx, hz, 3, 3, 'A haystack')); } }
+    if (Math.random() < 0.25) decorCows.push([x - tx * (w / 2 + 1.6), z - tz * (w / 2 + 1.6), ry]);
+  } } }
+  BLOCKED.push(around(LAY.garage.cart[0] + 4, LAY.garage.cart[1], 6, 7, 'The bullock cart'), around(0, 26, 6, 6, 'The path'));
+  // the abadi: the old village is a crowd of homes round the chaupal, with narrow gaps between them
+  for (let gx = -56; gx <= 56; gx += 8.5) for (let gz = -30; gz <= 60; gz += 8.5) {
+    const x = gx + rnd(-1.5, 1.5), z = gz + rnd(-1.5, 1.5), dc = Math.hypot(x * 0.8, (z - 14) * 1.1); if (dc > 52 || Math.random() < 0.25) continue;
+    const pakka = Math.random() < 0.35, h = pakka ? brickHouse() : mudHut(), [w, d] = h.userData.size, ry = pick([0, PI / 2, PI, -PI / 2]), [fw, fd] = rot(w, d, ry);
+    if (!freeRect(x, z, fw + 1.6, fd + 1.6, 0.4)) continue;
+    put(h, x, z, ry); const [cw, cd] = rot(w - 1, d - 1.2, ry); colliders.push(around(x, z, cw, cd)); BLOCKED.push(around(x, z, fw + 1.4, fd + 1.4, "A villager's home")); n++;
+    const fx = x + Math.sin(ry) * (d / 2 + 1.1), fz = z + Math.cos(ry) * (d / 2 + 1.1);
+    if (Math.random() < 0.3 && freeAt(fx, fz, 0.6)) put(charpai(), fx, fz, ry + PI / 2 + rnd(-0.3, 0.3));
+    if (Math.random() < 0.15) { const hx = x - Math.sin(ry) * (d / 2 + 2), hz = z - Math.cos(ry) * (d / 2 + 2); if (freeAt(hx, hz, 1.5)) { put(haystack(rnd(0.6, 0.9)), hx, hz, 0, { x: hx, z: hz, r: 1.1 }); BLOCKED.push(around(hx, hz, 3, 3, 'A haystack')); } }
+  }
+  console.log('houses', n);
+  // the player's ancestral house, the well (built in syncWorld), the mango tree
+  colliders.push(around(LAY.house.x, LAY.house.z - 1, 13.6, 9.6), around(LAY.well.x, LAY.well.z, 2.6, 2.6));
+  treeAt('island_tree_02', LAY.mango.x, LAY.mango.z, 1.7);
+  for (let i = 0; i < 14; i++) { const a = i / 14 * PI * 2, r = rnd(2.2, 3.4), m = lambertize(M.mango()); m.scale.setScalar(1.6); m.position.set(LAY.mango.x + Math.cos(a) * r, rnd(3.2, 4.6), LAY.mango.z + Math.sin(a) * r * 0.7); scene.add(m); mangoFruit.push(m); }
+  // the market: Mohan's stall, the kirana, the mandi sheds with grain sacks
+  put(lambertize(M.stall()), LAY.stall.x, LAY.stall.z, PI, around(LAY.stall.x, LAY.stall.z, 3.8, 1.8));
+  put(lambertize(M.kirana()), LAY.kirana.x, LAY.kirana.z, PI, around(LAY.kirana.x, LAY.kirana.z, 6, 5));
+  { const m = LAY.mandi; put(tinShed(16, 8, 3.4, 0x8a9aa8), m.x, m.z, 0); roof(16, 8, 3.4, m.x, m.z); for (let i = 0; i < 18; i++) { const s = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.5, 4, 8), texMat('thatch', 0xe8dcc0)); s.rotation.z = PI / 2; s.position.set(m.x - 6 + (i % 6) * 1.3, 0.35 + Math.floor(i / 6) * 0.55, m.z - 1.5 + (Math.floor(i / 6) % 2) * 0.3); s.castShadow = true; world.add(s); } colliders.push(around(m.x - 2.6, m.z - 1.4, 8, 2)); const sg = M.sign('KRISHI MANDI', 6, 1.2, '#1a6a2a', '#fff', 'कृषि मंडी'); sg.position.set(m.x, 4.2, m.z + 4.2); world.add(sg); }
+  // the dairy farm: a tin shed with troughs; the poultry farm: a long shed with wire walls
+  { const d = LAY.dairy; put(tinShed(d.w, d.d, 3.3, 0x9aa4ac), d.x, d.z, 0); roof(d.w, d.d, 3.3, d.x, d.z); { const tr2 = new THREE.Mesh(new THREE.BoxGeometry(d.w - 2, 0.5, 0.8), texMat('stone', 0xb8b0a0)); tr2.position.set(d.x, 0.25, d.z - d.d / 2 + 1); tr2.castShadow = tr2.receiveShadow = true; world.add(tr2); } put(strawStack(4, 2.5), d.x + d.w / 2 + 3, d.z - 3, 0, around(d.x + d.w / 2 + 3, d.z - 3, 4, 2.5)); colliders.push(around(d.x, d.z - d.d / 2 + 1, d.w - 2, 0.9)); for (const sx of [-1, 1]) colliders.push(around(d.x + sx * (d.w / 2), d.z, 0.4, d.d)); const sg = M.sign('DUDH DAIRY', 4.4, 1, '#ffffff', '#1a4a9a', 'दूध डेयरी'); sg.position.set(d.x, 3.9, d.z + d.d / 2 + 0.7); world.add(sg); }
+  { const p = LAY.poultry; put(tinShed(p.w, p.d, 2.6, 0xa8b0b8), p.x, p.z, 0); roof(p.w, p.d, 2.6, p.x, p.z); const wall = new THREE.Mesh(new THREE.BoxGeometry(p.w, 0.7, 0.2), texMat('brick', 0xffffff)); for (const sz of [-1, 1]) { const w2 = wall.clone(); w2.position.set(p.x, 0.35, p.z + sz * p.d / 2); w2.castShadow = w2.receiveShadow = true; world.add(w2); } for (let i = 0; i <= p.w; i += 0.3) for (const sz of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.7, 0.02), texMat('stone', 0x9a9a9a)); b.position.set(p.x - p.w / 2 + i, 1.55, p.z + sz * p.d / 2); world.add(b); } colliders.push(around(p.x, p.z, p.w + 0.4, p.d + 0.4)); const sg = M.sign('POULTRY FARM', 4.4, 1, '#ffd23f', '#3a2410'); sg.position.set(p.x, 3.3, p.z + p.d / 2 + 0.6); world.add(sg); }
+  // the dairy collection centre (where milk sells best)
+  { const b = brickHouse({ w: 7, d: 5.5 }); put(b, LAY.dairyShop.x, LAY.dairyShop.z, PI, around(LAY.dairyShop.x, LAY.dairyShop.z, 7, 5.5)); const sg = M.sign('MILK COLLECTION', 4.6, 0.9, '#1a4a9a', '#fff'); sg.position.set(LAY.dairyShop.x, 4.4, LAY.dairyShop.z + 3.2); world.add(sg); }
+  // the pond with ghat steps and a jetty; buffaloes wallow in it
+  { const pd = put(lambertize(M.pond(LAY.pond.r)), LAY.pond.x, LAY.pond.z, 0, { x: LAY.pond.x, z: LAY.pond.z, r: LAY.pond.r - 0.3 }); pondWater = pd.userData.water; put(lambertize(M.jetty()), LAY.jetty.x, LAY.jetty.z); }
+  // the tube-well (a small pump house) and the water channel along the fields
+  { const t = LAY.tubewell, h = brickHouse({ w: 4, d: 3.5 }); put(h, t.x, t.z, 0, around(t.x, t.z, 4.5, 4)); const ch = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.25, 10), texMat('stone', 0xb8b0a0)); ch.position.set(t.x, 0.12, t.z - 7); ch.receiveShadow = true; world.add(ch); waterJet = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 0.8, 8), new THREE.MeshLambertMaterial({ color: 0x9ad8ff, transparent: true, opacity: 0.8 })); waterJet.position.set(t.x, 0.6, t.z - 2.2); waterJet.rotation.x = 1.2; waterJet.visible = false; scene.add(waterJet); }
+  // fields: raised mud bunds round each field, a scarecrow in some
+  LAY.fields.forEach(([x, z], i) => { const w = LAY.fieldW, d = LAY.fieldD, bm = texMat('dirt', 0xb89870); for (const [bx, bz, bw, bd] of [[x, z - d / 2 - 0.4, w + 1.6, 0.8], [x, z + d / 2 + 0.4, w + 1.6, 0.8], [x - w / 2 - 0.4, z, 0.8, d], [x + w / 2 + 0.4, z, 0.8, d]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.35, bd), bm); b.position.set(bx, 0.12, bz); b.receiveShadow = true; world.add(b); } if (i % 2 === 0) { const sc = C.villager({ top: 0x6a6a8a, topLen: 'shirt', bottom: 'pyjama', bot: 0x4a3a2a, hat: 'topi', hatCol: 0xf4f0e8 }); const g = sc.obj; g.position.set(x + w / 2 - 2, 0.6, z - d / 2 + 2); sc.set && 0; sc.update(0.1); g.traverse(q => { if (q.isMesh) q.castShadow = true; }); world.add(g); const st = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.2, 5), texMat('wood', 0x8a6a4a)); st.position.set(x + w / 2 - 2, 0.3, z - d / 2 + 2); world.add(st); } });
+  // the wood pile and the quarry, the school, the machine shed and the village gate on the pakka road
+  put(lambertize(M.woodPile()), LAY.wood.x, LAY.wood.z, 0, around(LAY.wood.x, LAY.wood.z, 4, 2.6)); put(lambertize(M.quarry()), LAY.quarry.x, LAY.quarry.z, 0, around(LAY.quarry.x, LAY.quarry.z, 8, 5.5));
+  put(lambertize(M.school()), LAY.school.x, LAY.school.z, PI, around(LAY.school.x, LAY.school.z, 10, 8));
+  put(tinShed(12, 9, 3.6, 0x7a8a9a), LAY.garage.x, LAY.garage.z, 0); roof(12, 9, 3.6, LAY.garage.x, LAY.garage.z);
+  gateObj = put(lambertize(M.gate(S.name)), LAY.gate.x, LAY.gate.z, 0, null, scene); gateObj.userData.name = S.name; colliders.push(around(LAY.gate.x - 4.4, LAY.gate.z, 1.3, 1.3), around(LAY.gate.x + 4.4, LAY.gate.z, 1.3, 1.3));
+  { const c = LAY.cricket, pitch = roadMesh({ pts: [[c.bat[0] - 2, c.z], [c.bowl[0] + 2, c.z]], w: 2.6 }, 0.05); world.add(pitch); for (const x of [c.bat[0] - 1, c.bowl[0] + 0.6]) { const st = lambertize(M.stumps()); st.position.set(x, 0, c.z); st.rotation.y = PI / 2; world.add(st); } }
+  // electricity poles along the pakka road and the main lane, with sagging wires
+  { const ps = []; for (let x = -90; x <= 90; x += 22) ps.push([x, 70.5]); for (let z = 56; z >= -30; z -= 22) ps.push([3.6, z]); for (const [x, z] of ps) { put(pole(), x, z, 0, { x, z, r: 0.2 }); } const wm = new THREE.LineBasicMaterial({ color: 0x2a2a2a }); for (const line of [ps.slice(0, 9), ps.slice(9)]) for (let i = 0; i < line.length - 1; i++) { const [a, b] = [line[i], line[i + 1]], pts = []; for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push(new THREE.Vector3(a[0] + (b[0] - a[0]) * t, 6.7 - Math.sin(t * PI) * 0.6, a[1] + (b[1] - a[1]) * t)); } world.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wm)); } }
+  // trees: groves round the village, rows along the lanes, a few by the houses (photo-real impostors)
+  setSeed(17); const kinds = ['island_tree_01', 'island_tree_03', 'tree_small_02', 'island_tree_02'];
+  for (let i = 0; i < 900; i++) { const x = rnd(-140, 140), z = rnd(-120, 115), inside = Math.abs(x) < 92 && z > -78 && z < 76; if (inside && Math.random() < 0.6) continue; if (!freeAt(x, z, inside ? 3 : 1)) continue; treeAt(pick(kinds), x, z, rnd(1.2, 2.0), inside); }
+  for (let i = 0; i < 60; i++) { const x = rnd(-140, 140), z = rnd(-120, 115); if (Math.abs(x) < 95 && z > -80 && z < 78) continue; treeAt('jacaranda_tree', x, z, rnd(0.5, 0.75), false); }
+  for (let i = 0; i < 160; i++) { const x = rnd(-90, 90), z = rnd(-76, 62); if (!freeAt(x, z, 1)) continue; treeAt(Math.random() < 0.5 ? 'shrub_01' : 'shrub_02', x, z, rnd(0.8, 1.3), false); }
+  world.traverse(o => { if (o.userData.flag) flags.push(o.userData.flag); });
+  mergeStatic(world); world.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  // the sky
+  const sg = new THREE.SphereGeometry(400, 24, 12), sp = sg.attributes.position, sc = new Float32Array(sp.count * 3);
+  for (let i = 0; i < sp.count; i++) { const k = clamp(sp.getY(i) / 400, 0, 1); const c = new THREE.Color(0xd8ecf8).lerp(new THREE.Color(0x4a9ae0), Math.pow(k, 0.55)); sc.set([c.r, c.g, c.b], i * 3); }
+  sg.setAttribute('color', new THREE.BufferAttribute(sc, 3)); sky = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })); sky.material.userData.flat = true; sky.renderOrder = -2; scene.add(sky);
+  for (let i = 0; i < 16; i++) { const m = new THREE.SpriteMaterial({ map: cloudTex, fog: false, depthWrite: false, transparent: true, opacity: 0.95 }); m.userData.flat = true; const c = new THREE.Sprite(m), a = rnd(0, PI * 2), d = rnd(220, 300); c.position.set(Math.cos(a) * d, rnd(60, 120), Math.sin(a) * d); const w = rnd(110, 180); c.scale.set(w, w * 0.45, 1); c.renderOrder = -1; sky.add(c); }
+  scene.fog = new THREE.Fog(0xd0e4ee, 90, 280); renderer.setClearColor(0xd0e4ee);
+}
+let waterJet = null; const decorCows = [];
+function plantTrees(texs, meta) { const all = []; for (const [k, list] of Object.entries(treeSpots)) { if (!texs[k]) continue; scene.add(treeLayer(k, texs[k], meta[k], list, scene)); for (const [x, z, s] of list) if (!k.startsWith('shrub')) all.push([x, z, meta[k].r * s * 0.8]); } const b = blobs(all); scene.add(b); }
+
+// ---------------- the fields: soil you can plough, sow and harvest (by hand or with machines) ----------------
+// each field: a base (its state), an overlay showing the work in progress (painted where the machine passes), the crop
+const FIELDS = [];
+const CW = 1.15;   // crop spacing
+function makeFields() {
+  LAY.fields.forEach(([x, z], i) => {
+    const w = LAY.fieldW, d = LAY.fieldD, g = new THREE.Group(); g.position.set(x, 0, z); dyn.add(g);
+    const base = new THREE.Mesh(planeUV(w, d), texMat('soil', 0xffffff)); base.rotation.x = -PI / 2; base.position.y = 0.06; base.receiveShadow = true; g.add(base);
+    const can = document.createElement('canvas'); can.width = 64; can.height = 40; const ctx = can.getContext('2d'); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 64, 40); const mask = new THREE.CanvasTexture(can);
+    const over = new THREE.Mesh(planeUV(w, d), new THREE.MeshLambertMaterial({ map: null, transparent: true, alphaMap: mask, depthWrite: false })); over.rotation.x = -PI / 2; over.position.y = 0.075; over.receiveShadow = true; over.visible = false; g.add(over);
+    const weeds = new THREE.Group(); for (let k = 0; k < 6; k++) { const wd = lambertize(M.weeds(8)); wd.position.set(-w / 2 + 4.3 + (k % 3) * 8.7, 0, -d / 2 + 4 + Math.floor(k / 3) * 8); weeds.add(wd); } g.add(weeds);
+    const nx = Math.floor(w / CW), nz = Math.floor(d / CW), cover = new Uint8Array(nx * nz);
+    FIELDS.push({ i, x, z, w, d, g, base, over, can, ctx, mask, weeds, nx, nz, cover, im: null, key: '', work: null });
+  });
+}
+function planeUV(w, d) { const g = new THREE.PlaneGeometry(w, d); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 3, uv.getY(i) * d / 3); return g; }
+const cropGeo = {}; const geoOf = (c, s) => cropGeo[c + s] || (cropGeo[c + s] = M.cropPlant(c, s)); const cropMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const _m4 = new THREE.Matrix4(), _qt = new THREE.Quaternion(), _sc = new THREE.Vector3();
+function updateFields(force) {
+  const t = now();
+  S.plots.forEach((p, i) => {
+    const F = FIELDS[i]; if (!F) return; const st = L.cropStage(p, t), key = p.st + (p.crop || '') + st + (p.wateredAt ? 'w' : '');
+    F.weeds.visible = p.st === 'weeds';
+    if (force || F.key !== key) {
+      F.key = key; F.base.material = p.st === 'weeds' ? texMat('grass2', 0xb8b890) : texMat('soil', p.st === 'planted' && p.wateredAt ? 0x9a8a80 : 0xffffff);
+      if (F.im) { F.g.remove(F.im); F.im = null; }
+      if (p.st === 'planted') { const im = new THREE.InstancedMesh(geoOf(p.crop, st), cropMat, F.nx * F.nz); let k = 0; for (let a = 0; a < F.nx; a++) for (let b = 0; b < F.nz; b++) { _qt.setFromAxisAngle(_p.set(0, 1, 0), (a * 7 + b) * 1.7); const s = F.cover[a * F.nz + b] && F.work === 'harvest' ? 0.001 : 1.7; im.setMatrixAt(k++, _m4.compose(_q.set(-F.w / 2 + CW / 2 + a * CW + ((b * 13) % 5) * 0.05, 0.06, -F.d / 2 + CW / 2 + b * CW), _qt, _sc.setScalar(s))); } im.castShadow = true; im.receiveShadow = true; F.g.add(im); F.im = im; }
+    }
+    if (L.plotAction(p, t) === 'harvest' && Math.random() < 0.06) puff(_p.set(F.x + rnd(-F.w / 2, F.w / 2), 1.4, F.z + rnd(-F.d / 2, F.d / 2)), 1, 0xffe066, { star: true, add: true, size: 0.5, speed: 0.6, life: 0.8, grav: -1 });
+  });
+}
+// what a machine does to a field: plough (weeds → cleared soil), sow (soil → crop), harvest (ripe crop → stubble)
+function fieldAt(x, z) { return FIELDS.find(F => Math.abs(x - F.x) < F.w / 2 && Math.abs(z - F.z) < F.d / 2); }
+function workField(F, kind, x, z, width) {
+  const p = S.plots[F.i], a = L.plotAction(p, now()), ok = kind === 'plough' ? a === 'clear' : kind === 'seeder' ? a === 'plant' : kind === 'harvest' ? a === 'harvest' : false;
+  if (!ok) { if (!F.warnT || G.t - F.warnT > 4) { F.warnT = G.t; const why = kind === 'plough' ? (a === 'plant' ? 'Already ploughed! Use the 🌱 seed drill' : 'Nothing to plough here') : kind === 'seeder' ? (a === 'clear' ? 'Plough it first! 🚜' : 'This field is not empty') : (a === 'growing' || a === 'water' ? 'Not ripe yet ⏳' : 'Nothing to harvest'); popText(why, _p.set(x, 2.5, z), '#ffe0a0', 20, 1.4); } return; }
+  if (F.work !== kind) { F.work = kind; F.cover.fill(0); F.ctx.fillStyle = '#000'; F.ctx.fillRect(0, 0, 64, 40); F.over.material.map = kind === 'plough' ? texMat('soil').map : kind === 'seeder' ? texMat('soil').map : texMat('dry').map; F.over.material.color.set(kind === 'seeder' ? 0x7a6a5a : kind === 'harvest' ? 0xd8c890 : 0xffffff); F.over.material.normalMap = texMat(kind === 'harvest' ? 'dry' : 'soil').normalMap; F.over.material.needsUpdate = true; F.over.visible = true; }
+  const lx = x - F.x + F.w / 2, lz = z - F.z + F.d / 2;
+  F.ctx.fillStyle = '#fff'; F.ctx.beginPath(); F.ctx.arc(lx / F.w * 64, lz / F.d * 40, width / 2 / F.w * 64, 0, 7); F.ctx.fill(); F.mask.needsUpdate = true;
+  let changed = false; for (let a = 0; a < F.nx; a++) for (let b = 0; b < F.nz; b++) { const cx = CW / 2 + a * CW, cz = CW / 2 + b * CW; if (!F.cover[a * F.nz + b] && Math.hypot(cx - lx, cz - lz) < width / 2 + 0.3) { F.cover[a * F.nz + b] = 1; changed = true; if (kind === 'harvest' && F.im) { F.im.setMatrixAt(a * F.nz + b, _m4.compose(_q.set(0, -9, 0), _qt.identity(), _sc.setScalar(0.001))); F.im.instanceMatrix.needsUpdate = true; } } }
+  if (Math.random() < 0.5) puff(_p.set(x + rnd(-1, 1), 0.4, z + rnd(-1, 1)), 2, kind === 'harvest' ? 0xe8c860 : 0x8a6a4a, { size: 0.6, speed: 1.2, life: 0.9, grav: -0.3 });
+  if (!changed) return;
+  let c = 0; for (const v of F.cover) c += v; const k = c / F.cover.length; F.prog = k;
+  if (k >= 0.82) { F.work = null; F.over.visible = false; F.cover.fill(0);
+    if (kind === 'plough') { const r = after(L.clearPlot(S, F.i), '🚜 Field ploughed!', _p.set(F.x, 3, F.z)); if (r.ok) { rewardFly({ wood: 1, stone: 1 }, F.x, F.z); confetti(F.x, F.z, 20); after(L.event(S, 'plough')); } }
+    if (kind === 'seeder') { const crop = veh && veh.crop || 'wheat'; const r = after(L.plant(S, F.i, crop, now()), `🌱 ${CROPS[crop].name} sown! Now water it 💧`, _p.set(F.x, 3, F.z)); if (r.ok) confetti(F.x, F.z, 20); }
+    if (kind === 'harvest') { const r = after(L.harvest(S, F.i, now()), null, _p.set(F.x, 3, F.z)); if (r.ok) { popText(`+${r.got.n} ${ITEMS[r.got.item].ico} ${ITEMS[r.got.item].name}`, _p.set(F.x, 3, F.z), '#ffe066', 30, 1.4); sfx('coins'); rewardFly({ [r.got.item]: r.got.n, fodder: 1 }, F.x, F.z); confetti(F.x, F.z, 40); after(L.event(S, 'combine')); } }
+    updateFields(true); sfx('fanfare', 0.05); vib(40);
   }
 }
-let sky = null, pondWater = null, gateObj = null, mangoT = null, peacock = null; const clouds = [], flags = [];
-function buildStatic() {
-  M.setSeed(11);
-  scene.add(ground()); world.add(M.backdrop());
-  for (const r of ROADS) world.add(M.road(...r)); world.add(M.plaza(...LAY.plaza));
-  fadeable(put(M.banyan(), LAY.banyan.x, LAY.banyan.z, 0, { x: LAY.banyan.x, z: LAY.banyan.z, r: 1.8 }, scene), 5);
-  put(M.stall(), LAY.stall.x, LAY.stall.z, 0, around(LAY.stall.x, LAY.stall.z, 3.8, 1.8));
-  { const { x, z, w, d } = LAY.pen; put(M.animalPen(w, d), x, z, PI, rect(x - w / 2 - 0.2, z - d / 2 - 0.2, x + w / 2 + 0.2, z + d / 2 + 0.2)); }
-  const pd = put(M.pond(LAY.pond.r), LAY.pond.x, LAY.pond.z, 0, { x: LAY.pond.x, z: LAY.pond.z, r: LAY.pond.r - 0.3 }); pondWater = pd.userData.water;
-  put(M.jetty(), LAY.jetty.x, LAY.jetty.z);
-  put(M.woodPile(), LAY.wood.x, LAY.wood.z, 0, around(LAY.wood.x, LAY.wood.z, 4, 2.6)); put(M.quarry(), LAY.quarry.x, LAY.quarry.z, 0, around(LAY.quarry.x, LAY.quarry.z, 8, 5.5));
-  gateObj = put(M.gate(S.name), LAY.gate.x, LAY.gate.z, 0, null, scene); gateObj.userData.name = S.name; colliders.push(around(LAY.gate.x - 4.4, LAY.gate.z, 1.3, 1.3), around(LAY.gate.x + 4.4, LAY.gate.z, 1.3, 1.3));
-  put(M.shrine(), LAY.shrine.x, LAY.shrine.z, 0, around(LAY.shrine.x, LAY.shrine.z, 2.8, 2.8));
-  for (const h of Object.values(LAY.homes)) put(h.kind === 'mud' ? M.mudHouse() : M.brickHouse(), h.x, h.z, 0, around(h.x, h.z, h.kind === 'mud' ? 4.8 : 7.2, h.kind === 'mud' ? 4.4 : 5.2));
-  mangoT = M.mangoTree(); put(mangoT, LAY.mango.x, LAY.mango.z, 0, { x: LAY.mango.x, z: LAY.mango.z, r: 0.7 }, scene); fadeable(mangoT, 3.5);
-  // the cricket pitch and stumps
-  { const c = LAY.cricket, pitch = M.road(c.bat[0] - 1.5, c.z - 1.2, c.bowl[0] + 1, c.z + 1.2); pitch.position.y = 0.05; world.add(pitch); for (const x of [c.bat[0] - 1, c.bowl[0] + 0.6]) { const st = M.stumps(); st.position.set(x, 0, c.z); st.rotation.y = PI / 2; world.add(st); } }
-  // props: charpais, haystacks, the tractor, a bullock cart, a hand pump, streetlights
-  for (const [x, z] of LAY.charpai) put(M.charpai(), x, z, 0.1);
-  put(M.handPump(), 3.6, 12); put(M.haystack(), -40, 14); put(M.haystack(), -9, -12); put(M.haystack(), 44, 13);
-  { const t = makeCar('tractor', 0xc8202a); t.obj.position.set(-8, 0, -17); t.obj.rotation.y = PI / 2; world.add(t.obj); colliders.push(around(-8, -17, 5, 2.4)); }
-  { const b = makeCar('bullcart', 0x8a5a2a); b.obj.position.set(-36, 0, 14); b.obj.rotation.y = 0.5; world.add(b.obj); colliders.push(around(-36, 14, 2.4, 3.8)); }
-  for (const [x, z] of [[3.4, -16], [3.4, 26], [-3.4, 4], [9, -3.4]]) { const l = M.streetLight(); put(l, x, z, -PI / 2, { x, z, r: 0.25 }); }
-  // trees: a forest all round, a few in the village (never on paths or places)
-  let sd = 11; const sr = (a, b) => a + ((sd = (sd * 16807) % 2147483647) / 2147483647) * (b - a);
-  const freeAt = (x, z, m) => !BLOCKED.some(b => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m);
-  for (let i = 0, n = 0; i < 800 && n < 18; i++) { const x = sr(-45, 45), z = sr(-39, 20), palm = sr(0, 1) < 0.3; if (!freeAt(x, z, 3.5) || (Math.abs(x) < 38 && z > -32)) continue; fadeable(put(palm ? M.palmTree(sr(5, 7)) : M.neemTree(sr(5, 6.5)), x, z, sr(0, 6), { x, z, r: 0.5 }, scene), 3); BLOCKED.push(around(x, z, 3, 3, 'A tree is here')); n++; }
-  for (let i = 0; i < 150; i++) { const a = sr(0, PI * 2), d = sr(1, 1.6), x = Math.cos(a) * 52 * d, z = Math.sin(a) * 46 * d - 2; if ((Math.abs(x) < 49 && z > -43 && z < 39) || (z > 28 && z < 66 && Math.abs(x) < 70)) continue; const t = sr(0, 1) < 0.25 ? M.palmTree(sr(6, 8)) : M.neemTree(sr(6, 9)); put(t, x, z, sr(0, 6)); }
-  for (let i = 0; i < 40; i++) { const x = sr(-44, 44), z = sr(-38, 34); if (!freeAt(x, z, 1)) continue; const b = nat(['Bush_Common_Flowers', 'Bush_Common', 'Flower_3_Group', 'Flower_4_Group', 'Fern_1'], 1.1, 1.7); if (b) put(b, x, z, sr(0, 6)); }
-  world.traverse(o => { if (o.userData.flag) flags.push(o.userData.flag); });
-  lambertize(scene, true, true);
-  mergeStatic(world); world.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  scene.add(meadow((x, z) => !BLOCKED.some(b => x > b.x0 - 0.3 && x < b.x1 + 0.3 && z > b.z0 - 0.3 && z < b.z1 + 0.3) && !colliders.some(c => c.r !== undefined ? Math.hypot(x - c.x, z - c.z) < c.r + 0.8 : x > c.x0 - 0.5 && x < c.x1 + 0.5 && z > c.z0 - 0.5 && z < c.z1 + 0.5)));
-  // the sky: gradient dome and soft clouds
-  const sg = new THREE.SphereGeometry(400, 24, 12), sp = sg.attributes.position, sc = new Float32Array(sp.count * 3);
-  for (let i = 0; i < sp.count; i++) { const k = clamp(sp.getY(i) / 400, 0, 1); const c = new THREE.Color(0xbfe4ff).lerp(new THREE.Color(0x4aa0e8), Math.pow(k, 0.6)); sc.set([c.r, c.g, c.b], i * 3); }
-  sg.setAttribute('color', new THREE.BufferAttribute(sc, 3)); sky = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })); sky.material.userData.flat = true; sky.renderOrder = -2; scene.add(sky);
-  for (let i = 0; i < 16; i++) { const m = new THREE.SpriteMaterial({ map: cloudTex, fog: false, depthWrite: false, transparent: true, opacity: 0.95 }); m.userData.flat = true; const c = new THREE.Sprite(m), a = rnd(0, PI * 2), d = rnd(220, 300); c.position.set(Math.cos(a) * d, rnd(50, 110), Math.sin(a) * d); const w = rnd(110, 180); c.scale.set(w, w * 0.45, 1); c.renderOrder = -1; sky.add(c); clouds.push(c); }
-  scene.fog = new THREE.Fog(0xcfe8f4, 110, 300); renderer.setClearColor(0xcfe8f4);
-}
 
-// ---------------- the parts that change: house, well, plots, placed buildings ----------------
-const D = { house: null, well: null, plots: [], buildings: new Map() };
-const cropGeo = {}; const geoOf = (c, s) => cropGeo[c + s] || (cropGeo[c + s] = M.cropPlant(c, s));
-const cropMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-function buildModel(id) {
-  const m = M.BUILD_MODELS[id](), B = BUILDINGS[id], fw = B.w * 2 - 0.4, fd = B.d * 2 - 0.4, bb = new THREE.Box3().setFromObject(m);
-  const w = bb.max.x - bb.min.x, d = bb.max.z - bb.min.z, k = Math.min(1, fw / Math.max(0.1, w), fd / Math.max(0.1, d));
-  const g = new THREE.Group(); m.scale.multiplyScalar(k); m.position.set(-(bb.min.x + bb.max.x) / 2 * k, 0, -(bb.min.z + bb.max.z) / 2 * k); g.add(m); return lambertize(g);
-}
+// ---------------- the parts that change: house, well, placed buildings ----------------
+const D = { house: null, well: null, buildings: new Map() };
+function buildModel(id) { const m = M.BUILD_MODELS[id](), B = BUILDINGS[id], fw = B.w * 2 - 0.4, fd = B.d * 2 - 0.4, bb = new THREE.Box3().setFromObject(m); const w = bb.max.x - bb.min.x, d = bb.max.z - bb.min.z, k = Math.min(1, fw / Math.max(0.1, w), fd / Math.max(0.1, d)); const g = new THREE.Group(); m.scale.multiplyScalar(k); m.position.set(-(bb.min.x + bb.max.x) / 2 * k, 0, -(bb.min.z + bb.max.z) / 2 * k); g.add(m); return lambertize(g); }
 function syncWorld() {
   if (!D.house || D.house.userData.r !== S.house) { if (D.house) dyn.remove(D.house); D.house = lambertize(M.ancestralHouse(!S.house)); D.house.userData.r = S.house; D.house.position.set(LAY.house.x, 0, LAY.house.z); dyn.add(D.house); }
   if (!D.well || D.well.userData.r !== S.well) { if (D.well) dyn.remove(D.well); D.well = lambertize(M.well(!S.well)); D.well.userData.r = S.well; D.well.position.set(LAY.well.x, 0, LAY.well.z); dyn.add(D.well); }
-  if (!D.plots.length) LAY.plots.forEach(([x, z]) => { const g = new THREE.Group(); g.position.set(x, 0, z); const b = lambertize(M.plotBase(LAY.plotSize), false, true); b.userData.soil.material = b.userData.soil.material.clone(); g.add(b); const w = lambertize(M.weeds(LAY.plotSize)); g.add(w); dyn.add(g); D.plots.push({ g, soil: b.userData.soil, weeds: w, im: null, key: '', pop: 1 }); });
   const keep = new Set();
   for (const b of S.buildings) { keep.add(b.uid); if (!D.buildings.has(b.uid)) { const m = buildModel(b.id); m.position.set(b.x, 0, b.z); m.rotation.y = -b.rot * PI / 2; m.traverse(q => { if (q.userData.flag) flags.push(q.userData.flag); }); dyn.add(m); D.buildings.set(b.uid, m); } }
   for (const [uid, m] of D.buildings) if (!keep.has(uid)) { dyn.remove(m); D.buildings.delete(uid); }
   if (gateObj && gateObj.userData.name !== S.name) { scene.remove(gateObj); gateObj = lambertize(M.gate(S.name)); gateObj.userData.name = S.name; gateObj.position.set(LAY.gate.x, 0, LAY.gate.z); scene.add(gateObj); }
-  syncAnimals(); updatePlots(true); rebuildGrid();
+  syncAnimals(); updateFields(true); rebuildGrid();
 }
-const houseBox = () => around(LAY.house.x, LAY.house.z - 1, 13.6, 9.6);
 function buildingRects() { return S.buildings.map(b => { const r = L.rectOf(b.id, b.x, b.z, b.rot), sm = BUILDINGS[b.id].cat === 'Decor' ? 0.5 : 0.3; return { x0: r.x0 + sm, z0: r.z0 + sm, x1: r.x1 - sm, z1: r.z1 - sm }; }); }
-function rebuildGrid() { markGrid([...colliders, ...buildingRects(), houseBox(), around(LAY.well.x, LAY.well.z, 2.6, 2.6)]); }
-const _m4 = new THREE.Matrix4(), _qt = new THREE.Quaternion(), _sc = new THREE.Vector3(1, 1, 1);
-function updatePlots(force) {
-  const t = now();
-  S.plots.forEach((p, i) => {
-    const V = D.plots[i], st = L.cropStage(p, t), key = p.st + (p.crop || '') + st;
-    V.weeds.visible = p.st === 'weeds';
-    if (force || V.key !== key) {
-      V.key = key; if (V.im) { V.g.remove(V.im); V.im = null; }
-      if (p.st === 'planted') { const n = 8, im = new THREE.InstancedMesh(geoOf(p.crop, st), cropMat, n * n); let k = 0; _sc.setScalar(1.3); for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { _qt.setFromAxisAngle(_p.set(0, 1, 0), (a * 7 + b) * 1.7); im.setMatrixAt(k++, _m4.compose(_q.set(-3.3 + a * 0.94 + ((b * 13) % 5) * 0.04, 0.06, -3.3 + b * 0.94), _qt, _sc)); } _sc.setScalar(1); im.castShadow = true; im.receiveShadow = true; V.g.add(im); V.im = im; V.pop = 0; }
-    }
-    if (V.im && V.pop < 1) { V.pop = Math.min(1, V.pop + 0.08); V.im.scale.set(1, 0.3 + V.pop * 0.7, 1); }
-    V.soil.material.color.set(p.st === 'planted' && p.wateredAt ? 0x8a8a9a : p.st === 'weeds' ? 0xb0a890 : 0xffffff);
-    if (L.plotAction(p, t) === 'harvest' && Math.random() < 0.05) puff(_p.set(LAY.plots[i][0] + rnd(-3.5, 3.5), 1.2, LAY.plots[i][1] + rnd(-3.5, 3.5)), 1, 0xffe066, { star: true, add: true, size: 0.4, speed: 0.6, life: 0.8, grav: -1 });
-  });
-}
+function rebuildGrid() { markGrid([...colliders, ...buildingRects(), ...VEH.filter(v => v !== veh).map(v => ({ x: v.x, z: v.z, r: v.wid * 0.45 }))]); }
 
-// ---------------- characters that walk: the player, villagers, Moti, animals ----------------
-class Mover {
-  constructor(a, x, z, speed = 6) { this.a = a; this.x = x; this.z = z; this.ry = 0; this.path = []; this.speed = speed; this.cb = null; this.run = true; this.y = 0; scene.add(a.obj); }
-  go(x, z, cb, run = true) { this.path = findPath(this.x, this.z, x, z); this.cb = cb || null; this.run = run; if (this.sprint) { let L2 = 0, px = this.x, pz = this.z; for (const [a, b] of this.path) { L2 += Math.hypot(a - px, b - pz); px = a; pz = b; } this.speed = clamp(L2 / 3.2, 7, 13); } }
+// ---------------- people who walk ----------------
+class Walker {
+  constructor(a, x, z, speed = 4.5) { this.a = a; this.x = x; this.z = z; this.ry = 0; this.path = []; this.speed = speed; this.cb = null; this.run = false; this.y = 0; scene.add(a.obj); }
+  go(x, z, cb, run = false) { this.path = findPath(this.x, this.z, x, z); this.cb = cb || null; this.run = run; }
   stop() { this.path = []; this.cb = null; }
   face(x, z, dt, k = 10) { this.ry = dampA(this.ry, Math.atan2(x - this.x, z - this.z), k, dt); }
-  update(dt) {
-    let mv = false;
-    if (this.path.length) {
-      const [tx, tz] = this.path[0], dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz), sp = this.run ? this.speed : this.speed * 0.42;
-      if (d < 0.2) { this.path.shift(); if (!this.path.length) { const cb = this.cb; this.cb = null; if (cb) cb(); } }
-      else { const st = Math.min(d, sp * dt); this.x += dx / d * st; this.z += dz / d * st; this.ry = dampA(this.ry, Math.atan2(dx, dz), 12, dt); mv = true; }
-    }
-    this.moving = mv; this.a.speed = mv ? 1 : 0;
-    this.a.obj.position.set(this.x, this.y, this.z); this.a.obj.rotation.y = this.ry;
-  }
+  update(dt) { let mv = false; if (this.path.length) { const [tx, tz] = this.path[0], dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz), sp = this.run ? this.speed : this.speed * 0.45; if (d < 0.25) { this.path.shift(); if (!this.path.length) { const cb = this.cb; this.cb = null; if (cb) cb(); } } else { const st = Math.min(d, sp * dt); this.x += dx / d * st; this.z += dz / d * st; this.ry = dampA(this.ry, Math.atan2(dx, dz), 10, dt); mv = true; } } this.moving = mv; this.a.obj.position.set(this.x, this.y, this.z); this.a.obj.rotation.y = this.ry; }
 }
-let me = null, moti = null; const npcs = [], herd = new Map(), extras = [];
-function hold(m, k) { if (m.toolK === k) return; m.toolK = k; m.a.hold(k ? C.tool(k) : null); }
+let me = null, moti = null; const npcs = [], extras = [], herd = new Map();
+const tools = {}; function toolObj(k) { const t = C.tool(k); t.userData.kind = k; return t; }
+function hold(m, k) { if (m.toolK === k) return; m.toolK = k; m.a.hold(k ? toolObj(k) : null); }
 function makePlayer() {
-  const spec = Object.assign({}, S.avatar.fem ? C.CAST.me_girl : C.CAST.me_boy, { top: S.avatar.tint });
+  const fem = !!S.avatar.fem, spec = fem ? { fem: 1, wear: 'kurta', top: S.avatar.tint, bottom: 0xf8f0e8, hair: 'long', dupatta: 0xffc21a, skin: 0.55 } : { wear: 'kurta', top: S.avatar.tint, bottom: 0xf4f0e6, hair: 'parted', hat: 'gamcha', hatCol: 0xffc21a, skin: 0.4 };
   const x = me ? me.x : S.player.x, z = me ? me.z : S.player.z; if (me) scene.remove(me.a.obj);
-  me = new Mover(C.villager(spec), x, z, 7); me.sprint = true; me.ry = S.player.ry || 0; me.a.play('idle');
-  if (!walkable(me.x, me.z) || Math.abs(me.x) > 44 || me.z > 34 || me.z < -38) { me.x = 0; me.z = 26; me.ry = PI; }
+  me = new Walker(H.villager(spec), x, z, 7); me.ry = S.player.ry || PI;
+  if (!walkable(me.x, me.z) || Math.abs(me.x) > 92 || me.z > 74 || me.z < -78) { me.x = LAY.gate.x + 2; me.z = LAY.gate.z - 4; me.ry = PI; }
 }
 
-// ---------------- speech bubbles, progress rings, flying rewards ----------------
+// ---------------- speech bubbles, rings, flying rewards ----------------
 const says = [];
-function say(m, text, dur = 2.6, icon) {
-  if (!m) return; const old = says.find(s => s.m === m); if (old) { old.el.remove(); says.splice(says.indexOf(old), 1); }
-  const el = document.createElement('div'); el.className = 'say' + (icon ? ' icon' : ''); el.textContent = text; $('says').appendChild(el);
-  const kid = m.a && m.a.info && m.a.info.kid, h = m.a && m.a.info ? (kid ? 2.1 : 2.8) : m.a && m.a.kind === 'cow' ? 2.2 : m.a && m.a.kind === 'chicken' ? 1.1 : 1.5;
-  says.push({ m, el, t: dur, h }); if (m.a && m.a.talk !== undefined && !icon) m.a.talk = Math.min(dur, 1.4);
-}
-function updateSays(dt) {
-  for (let i = says.length - 1; i >= 0; i--) { const s = says[i]; s.t -= dt; const [x, y, ok] = project(_p.set(s.m.x, s.h + (s.m.y || 0), s.m.z)); s.el.style.left = x + 'px'; s.el.style.top = y + 'px'; s.el.style.display = ok && G.state === 'play' ? '' : 'none'; if (s.t <= 0) { s.el.remove(); says.splice(i, 1); } }
-}
+function say(m, text, dur = 2.6, icon) { if (!m) return; const old = says.find(s => s.m === m); if (old) { old.el.remove(); says.splice(says.indexOf(old), 1); } const el = document.createElement('div'); el.className = 'say' + (icon ? ' icon' : ''); el.textContent = text; $('says').appendChild(el); const h = m.a && m.a.spec ? (m.a.spec.kid ? 1.5 : 2.15) : m.h || 1.8; says.push({ m, el, t: dur, h }); }
+function updateSays(dt) { for (let i = says.length - 1; i >= 0; i--) { const s = says[i]; s.t -= dt; const [x, y, ok] = project(_p.set(s.m.x, s.h + (s.m.y || 0), s.m.z)); const far = cam.position.distanceTo(_p) > 45; s.el.style.left = x + 'px'; s.el.style.top = y + 'px'; s.el.style.display = ok && !far && G.state === 'play' ? '' : 'none'; if (s.t <= 0) { s.el.remove(); says.splice(i, 1); } } }
 const ring = document.createElement('div'); ring.className = 'ring2'; ring.style.display = 'none';
-function fly(ico, wx, wy, wz, key, n = 1) {
-  const [x, y] = project(_p.set(wx, wy, wz)), pill = document.querySelector(`#res [data-k="${key}"]`), r = pill ? pill.getBoundingClientRect() : { left: 30, top: 20, width: 40, height: 20 };
-  for (let i = 0; i < Math.min(6, Math.max(1, n)); i++) { const d = document.createElement('div'); d.className = 'fly'; d.textContent = ico; d.style.left = x + rnd(-24, 24) + 'px'; d.style.top = y + rnd(-24, 24) + 'px'; $('fly').appendChild(d);
-    setTimeout(() => { d.style.transform = `translate(${r.left + r.width / 2 - x}px, ${r.top + r.height / 2 - y}px) scale(.6)`; d.style.opacity = '0'; }, 40 + i * 70);
-    setTimeout(() => { d.remove(); if (pill) { pill.classList.remove('bump'); void pill.offsetWidth; pill.classList.add('bump'); } if (i === 0) hudRes(); }, 800 + i * 70); }
-}
+function fly(ico, wx, wy, wz, key, n = 1) { const [x, y] = project(_p.set(wx, wy, wz)), pill = document.querySelector(`#res [data-k="${key}"]`), r = pill ? pill.getBoundingClientRect() : { left: 30, top: 20, width: 40, height: 20 }; for (let i = 0; i < Math.min(6, Math.max(1, n)); i++) { const d = document.createElement('div'); d.className = 'fly'; d.textContent = ico; d.style.left = x + rnd(-24, 24) + 'px'; d.style.top = y + rnd(-24, 24) + 'px'; $('fly').appendChild(d); setTimeout(() => { d.style.transform = `translate(${r.left + r.width / 2 - x}px, ${r.top + r.height / 2 - y}px) scale(.6)`; d.style.opacity = '0'; }, 40 + i * 70); setTimeout(() => { d.remove(); if (pill) { pill.classList.remove('bump'); void pill.offsetWidth; pill.classList.add('bump'); } if (i === 0) hudRes(); }, 800 + i * 70); } }
 function rewardFly(items, wx, wz) { for (const [k, v] of Object.entries(items)) if (v > 0 && k !== 'xp') fly(k === 'coins' ? '🪙' : ITEMS[k] ? ITEMS[k].ico : '⭐', wx, 1.6, wz, k, v); }
-
-// ---------------- jobs: walk there, do the work with the right tool, get the reward ----------------
-const jobs = []; let job = null;
-// j: { at:[x,z] stand here, look:[x,z], clip, tool, dur, ico, per (s between hits), hit(n), tick(dt,t), done(), start() }
-function doJob(j) { if (G.mini || build) return; if (jobs.length >= 4) { say(me, 'Ek ek karke! 😅', 1.5); return; } jobs.push(j); if (!job) nextJob(); }
-function nextJob() {
-  job = jobs.shift() || null; if (!job) return; const j = job;
-  me.go(j.at[0], j.at[1], () => { if (job !== j) return; j.go = true; j.t = 0; j.beat = 0; hold(me, j.tool || null); me.a.play(j.clip || 'idle'); if (j.dur > 0.3) { ring.style.display = ''; ring.dataset.i = j.ico || '⏳'; } if (j.start) j.start(); });
-}
-function updateJob(dt) {
-  const j = job; if (!j || !j.go) return;
-  j.t += dt; if (j.look) me.face(j.look[0], j.look[1], dt, 12); me.a.play(j.clip || 'idle');
-  ring.style.setProperty('--k', Math.round(clamp(j.t / j.dur, 0, 1) * 100) + '%'); { const [x, y] = project(_p.set(me.x, 2.5, me.z)); ring.style.left = x + 'px'; ring.style.top = y + 'px'; }
-  if (j.per && j.hit && j.t > (j.beat + 1) * j.per - j.per * 0.2) { j.beat++; j.hit(j.beat); }
-  if (j.tick) j.tick(dt, j.t);
-  if (j.t >= j.dur) { ring.style.display = 'none'; hold(me, null); me.a.play('idle'); job = null; if (j.done) j.done(); nextJob(); }
-}
-function cancelJobs() { jobs.length = 0; if (job) { job = null; ring.style.display = 'none'; hold(me, null); } }
-const front = (d = 1) => _q.set(me.x + Math.sin(me.ry) * d, 0.4, me.z + Math.cos(me.ry) * d);
-const chips = (col, n, at) => puff(at || front(1).setY(0.5), n, col, { size: 0.28, speed: 3, life: 0.6, grav: 9 });
-// results of the rules: messages, rewards, quests, level ups
 const rewardText = rw => Object.entries(rw).map(([k, v]) => k === 'coins' ? `🪙${v}` : k === 'xp' ? `⭐${v} XP` : `${ITEMS[k].ico}${v}`).join(' · ');
 function unlocksAt(n) { const u = [...Object.values(CROPS).filter(c => c.level === n).map(c => c.name), ...Object.values(ANIMALS).filter(a => a.level === n).map(a => a.name), ...Object.values(BUILDINGS).filter(b => b.level === n).map(b => b.name)]; return u.length ? 'New: ' + u.join(', ') : 'Your village grows!'; }
 function after(r, okMsg, at) {
   if (!r) return r;
   if (!r.ok) { if (r.msg) { say(me, r.msg + ' 😕', 2.4); sfx('gateBad'); } return r; }
-  if (okMsg) popText(okMsg, at || _p.set(me.x, 2.8, me.z), '#ffe066', 24, 1.1);
+  if (okMsg) popText(okMsg, at || _p.set(me.x, 2.6, me.z), '#ffe066', 24, 1.2);
   for (const e of r.events) {
     if (e.t === 'quest') setTimeout(() => { banner('✅ ' + e.quest.title, 'Reward: ' + rewardText(e.quest.reward), 2.4); sfx('fanfare'); vib(60); confetti(me.x, me.z); rewardFly(e.quest.reward, me.x, me.z); const g = npcs.find(v => v.id === e.quest.giver); if (g) { g.react = 2; say(g, pick(['Shabash! 👏', 'Wah beta, wah!', 'Ekdum first class! 👌', 'Kamaal kar diya!'])); } }, 300);
-    if (e.t === 'levelup') setTimeout(() => { banner('⭐ LEVEL ' + e.level + '!', unlocksAt(e.level), 2.6); sfx('gateGood'); confetti(me.x, me.z, 50); me.cheer = 1.6; }, 1800);
+    if (e.t === 'levelup') setTimeout(() => { banner('⭐ LEVEL ' + e.level + '!', unlocksAt(e.level), 2.6); sfx('gateGood'); confetti(me.x, me.z, 50); }, 1800);
   }
-  questCard(); hudRes(); saveSoon(); return r;
+  questCard(); hudRes(); saveT = Math.min(saveT, 0.5); return r;
 }
-const saveSoon = () => { saveT = Math.min(saveT, 0.5); };
 function confetti(x, z, n = 34) { puff(_p.set(x, 2.5, z), n, 0xffd23f, { cols: [0xff3a6a, 0xffd23f, 0x3ad8ff, 0x8ae04a, 0xff8a1a, 0xffffff], size: 0.32, speed: 7, life: 1.6, grav: 5 }); }
 
-// ---------------- the village jobs ----------------
-function chopWood() { const W = LAY.wood; doJob({ at: W.at, look: [W.x, W.z], clip: 'chop', tool: 'axe', dur: 2.2, per: 0.75, ico: '🪓', hit: () => { sfx('axe'); chips(0xd8b080, 8, _p.set(W.x + rnd(-1, 1), 1, W.z + 1.2)); E.shake = 0.06; }, done: () => { const r = after(L.gather(S, 'wood', 2), '+2 🪵 Wood'); if (r.ok) { sfx('wood'); rewardFly({ wood: 2 }, W.x, W.z + 1); } } }); }
-function breakStone() { const W = LAY.quarry; doJob({ at: W.at, look: [W.x, W.z], clip: 'chop', tool: 'pick', dur: 2.2, per: 0.75, ico: '⛏️', hit: () => { sfx('pick'); chips(0xb0b0a8, 8, _p.set(W.at[0] + rnd(-1, 1), 0.8, W.at[1] - 1.5)); E.shake = 0.06; }, done: () => { const r = after(L.gather(S, 'stone', 2), '+2 🪨 Stone'); if (r.ok) { sfx('brick'); rewardFly({ stone: 2 }, W.at[0], W.at[1] - 1); } } }); }
-function fillWater(where) { const w = where === 'well', at = w ? LAY.well.at : LAY.pond.ghat, look = w ? [LAY.well.x, LAY.well.z] : [LAY.pond.x, LAY.pond.z], n = w ? 5 : 3;
-  doJob({ at, look, clip: 'water', tool: 'bucket', dur: 1.6, ico: '🪣', start: () => sfx('pour'), tick: () => { if (Math.random() < 0.3) puff(w ? _p.set(LAY.well.x + rnd(-0.4, 0.4), 1.1, LAY.well.z + rnd(-0.4, 0.4)) : front(1.2).setY(0.3), 2, 0xc8e8ff, { size: 0.3, speed: 1.5, life: 0.5, grav: 6 }); }, done: () => { const r = after(L.gather(S, 'water', n), `+${n} 💧 Water`); if (r.ok) { sfx('splash'); rewardFly({ water: n }, at[0], at[1]); } } }); }
+// ---------------- jobs: walk there, do it with the right tool and animation, get the reward ----------------
+const jobs = []; let job = null;
+function doJob(j) { if (G.mini || build || veh) return; if (jobs.length >= 4) { say(me, 'Ek ek karke! 😅', 1.5); return; } jobs.push(j); if (!job) nextJob(); }
+function nextJob() { job = jobs.shift() || null; if (!job) return; const j = job; me.go(j.at[0], j.at[1], () => { if (job !== j) return; j.go = true; j.t = 0; j.beat = 0; hold(me, j.tool || null); me.a.play(j.clip || 'idle'); if (j.dur > 0.3) { ring.style.display = ''; ring.dataset.i = j.ico || '⏳'; } if (j.start) j.start(); }, true); }
+function updateJob(dt) {
+  const j = job; if (!j || !j.go) return;
+  j.t += dt; if (j.look) me.face(j.look[0], j.look[1], dt, 12); if (me.a.clip !== (j.clip || 'idle') && !(j.once && me.a.ct < 2)) me.a.play(j.clip || 'idle');
+  ring.style.setProperty('--k', Math.round(clamp(j.t / j.dur, 0, 1) * 100) + '%'); { const [x, y] = project(_p.set(me.x, 2.4, me.z)); ring.style.left = x + 'px'; ring.style.top = y + 'px'; }
+  if (j.per && j.hit && j.t > (j.beat + 1) * j.per - j.per * 0.2) { j.beat++; j.hit(j.beat); }
+  if (j.tick) j.tick(dt, j.t);
+  if (j.t >= j.dur) { ring.style.display = 'none'; hold(me, null); me.a.play('idle'); job = null; if (j.done) j.done(); nextJob(); }
+}
+function cancelJobs() { jobs.length = 0; if (job) { job = null; ring.style.display = 'none'; hold(me, null); } }
+const front = (d = 1) => _q.set(me.x + Math.sin(me.ry) * d, 0.5, me.z + Math.cos(me.ry) * d);
+const chips = (col, n, at) => puff(at || front(1), n, col, { size: 0.28, speed: 3, life: 0.6, grav: 9 });
+// ---- the village jobs ----
+function chopWood() { const W = LAY.wood; doJob({ at: W.at, look: [W.x, W.z], clip: 'chop', tool: 'axe', dur: 2.6, per: 1.1, ico: '🪓', hit: () => { sfx('axe'); chips(0xd8b080, 8, _p.set(W.x + rnd(-1, 1), 0.8, W.z + 1.4)); }, done: () => { const r = after(L.gather(S, 'wood', 2), '+2 🪵 Wood'); if (r.ok) { sfx('wood'); rewardFly({ wood: 2 }, W.x, W.z + 1); } } }); }
+function breakStone() { const W = LAY.quarry; doJob({ at: W.at, look: [W.x, W.z], clip: 'chop', tool: 'pick', dur: 2.6, per: 1.1, ico: '⛏️', hit: () => { sfx('pick'); chips(0xb0b0a8, 8, _p.set(W.at[0] + rnd(-1, 1), 0.8, W.at[1] - 1.6)); }, done: () => { const r = after(L.gather(S, 'stone', 2), '+2 🪨 Stone'); if (r.ok) { sfx('brick'); rewardFly({ stone: 2 }, W.at[0], W.at[1] - 1); } } }); }
+function fillWater(where) { const at = where === 'well' ? LAY.well.at : where === 'tube' ? LAY.tubewell.at : LAY.pond.ghat, look = where === 'well' ? [LAY.well.x, LAY.well.z] : where === 'tube' ? [LAY.tubewell.x, LAY.tubewell.z] : [LAY.pond.x, LAY.pond.z], n = where === 'tube' ? 10 : where === 'well' ? 5 : 3;
+  doJob({ at, look, clip: where === 'tube' ? 'interact' : 'pickup', once: true, tool: where === 'tube' ? null : 'bucket', dur: where === 'tube' ? 2.2 : 1.8, ico: '💧', start: () => { sfx('pour'); if (where === 'tube') { waterJet.visible = true; sfx('splash'); setTimeout(() => { waterJet.visible = false; }, 6000); } }, tick: () => { if (Math.random() < 0.3) puff(where === 'tube' ? _p.set(LAY.tubewell.x, 0.5, LAY.tubewell.z - 3) : front(1.1), 2, 0xc8e8ff, { size: 0.3, speed: 1.5, life: 0.5, grav: 6 }); }, done: () => { const r = after(L.gather(S, 'water', n), `+${n} 💧 Water`); if (r.ok) { sfx('splash'); rewardFly({ water: n }, at[0], at[1]); } } }); }
 function repairJob(what) {
   const R = REPAIRS[what]; if (S[what]) return; if (!L.canPay(S, R.cost)) { after(L.repair(S, what)); return; }
   const o = what === 'house' ? LAY.house : LAY.well, at = what === 'house' ? [LAY.house.door[0] + 2, LAY.house.door[1]] : LAY.well.at, big = what === 'house'; let sc = null;
-  doJob({ at, look: [o.x, o.z], clip: 'hammer', tool: 'hammer', dur: 3.2, per: 0.5, ico: '🔨', start: () => { sc = lambertize(big ? M.scaffold(14, 9, 6.5) : M.scaffold(3.4, 3.4, 3.4)); sc.position.set(o.x, 0, o.z - (big ? 1 : 0)); scene.add(sc); say(me, 'Thak thak thak! 🔨', 1.5); },
-    hit: () => { sfx('hammer'); puff(_p.set(o.x + rnd(-4, 4) * (big ? 1 : 0.3), rnd(1, 4), o.z + rnd(-3, 3) * (big ? 1 : 0.3)), 4, 0xe8d8b8, { size: 0.7, speed: 1.5, life: 0.8, grav: -0.5 }); },
-    done: () => { if (sc) scene.remove(sc); const r = after(L.repair(S, what), `${R.name} repaired! 🎉`); if (r.ok) { syncWorld(); sfx('crowd', 0.2); confetti(o.x, o.z, 60); for (let i = 0; i < 5; i++) setTimeout(() => puff(_p.set(o.x + rnd(-5, 5), rnd(1, 4), o.z + rnd(-4, 4)), 10, 0xe8d8b8, { size: 1.2, speed: 2, life: 1, grav: -0.5 }), i * 120); me.cheer = 1.5; for (const v of npcs) if (Math.hypot(v.x - o.x, v.z - o.z) < 25) { v.react = 2; say(v, pick(['Wah! Kya baat hai! 👏', 'Ekdum naya ho gaya!', 'Shabash!'])); } } } });
+  doJob({ at, look: [o.x, o.z], clip: 'fix', tool: 'hammer', dur: 3.6, per: 0.6, ico: '🔨', start: () => { sc = lambertize(big ? M.scaffold(14, 9, 6.5) : M.scaffold(3.4, 3.4, 3.4)); sc.position.set(o.x, 0, o.z - (big ? 1 : 0)); scene.add(sc); say(me, 'Thak thak thak! 🔨', 1.5); }, hit: () => { sfx('hammer'); puff(_p.set(o.x + rnd(-4, 4) * (big ? 1 : 0.3), rnd(1, 4), o.z + rnd(-3, 3) * (big ? 1 : 0.3)), 4, 0xe8d8b8, { size: 0.7, speed: 1.5, life: 0.8, grav: -0.5 }); },
+    done: () => { if (sc) scene.remove(sc); const r = after(L.repair(S, what), `${R.name} repaired! 🎉`); if (r.ok) { syncWorld(); sfx('crowd', 0.2); confetti(o.x, o.z, 60); for (const v of npcs) if (Math.hypot(v.x - o.x, v.z - o.z) < 30) { v.react = 2; say(v, pick(['Wah! Kya baat hai! 👏', 'Ekdum naya ho gaya!', 'Shabash!'])); } } } });
 }
-function plotStand(i) { const [x, z] = LAY.plots[i]; return [x, z + LAY.plotSize / 2 + 0.6]; }
-function plotJob(i, kind, crop) {
-  const [x, z] = LAY.plots[i], at = plotStand(i), look = [x, z], top = new THREE.Vector3(x, 2.5, z), spot = () => _q.set(x + rnd(-3, 3), 0.4, z + rnd(-3, 3) * 0.3 + 2.5);
-  if (kind === 'clear') doJob({ at, look, clip: 'reap', tool: 'sickle', dur: 2.4, per: 0.9, ico: '🌿', hit: () => { sfx('dig'); chips(0x6a9a2a, 10, spot()); }, done: () => { const r = after(L.clearPlot(S, i), 'Cleared! +1 🪵 +1 🪨', top); if (r.ok) { sfx('wood'); puff(top.clone().setY(0.5), 18, 0x7aa83a, { size: 0.45, speed: 3, life: 0.8, grav: 6 }); rewardFly({ wood: 1, stone: 1 }, x, z); } updatePlots(true); } });
-  if (kind === 'plant') doJob({ at, look, clip: 'sow', tool: 'seeds', dur: 1.8, per: 0.8, ico: CROPS[crop].ico, hit: () => puff(spot().setY(1), 6, 0xe8d8a0, { size: 0.12, speed: 2.5, life: 0.6, grav: 9 }), done: () => { const r = after(L.plant(S, i, crop, now()), `${CROPS[crop].name} planted! Now 💧 water it`, top); if (r.ok) { sfx('dig'); puff(top.clone().setY(0.5), 14, 0x8a6040, { size: 0.5, speed: 2, life: 0.6, grav: 4 }); } updatePlots(true); } });
-  if (kind === 'water') { if (L.count(S, 'water') < CROPS[S.plots[i].crop].water) { after(L.water(S, i, now())); return; } doJob({ at, look, clip: 'water', tool: 'can', dur: 2, ico: '💧', start: () => sfx('pour'), tick: () => { if (Math.random() < 0.8) puff(front(0.9).setY(0.7), 1, 0x8ad8ff, { size: 0.18, speed: 0.4, life: 0.5, grav: 9 }); }, done: () => { const r = after(L.water(S, i, now()), 'Watered 💧', top); if (r.ok) { sfx('splash'); for (let k = 0; k < 4; k++) puff(spot().setY(1.4), 6, 0x8ad8ff, { size: 0.3, speed: 1.5, life: 0.6, grav: 8 }); } updatePlots(true); } }); }
-  if (kind === 'harvest') doJob({ at, look, clip: 'reap', tool: 'sickle', dur: 2.4, per: 0.9, ico: '🧺', hit: () => { sfx('dig'); chips(0xe8c050, 10, spot()); }, done: () => { const r = after(L.harvest(S, i, now()), null, top); if (r.ok) { popText(`+${r.got.n} ${ITEMS[r.got.item].ico} ${ITEMS[r.got.item].name}`, top, '#ffe066', 26, 1.3); sfx('coins'); puff(top.clone().setY(1), 22, 0xffe066, { star: true, add: true, speed: 4, life: 1 }); rewardFly({ [r.got.item]: r.got.n, fodder: 1 }, x, z); vib(30); me.cheer = 1; } updatePlots(true); } });
+function fieldStand(i) { const F = FIELDS[i]; const z = F.z + F.d / 2 + 1.2, x = clamp(me.x, F.x - F.w / 2 + 1, F.x + F.w / 2 - 1); return [x, z]; }
+function handField(i, kind, crop) {
+  const F = FIELDS[i], at = fieldStand(i), look = [at[0], F.z], top = new THREE.Vector3(at[0], 2.5, F.z + F.d / 2 - 2), spot = () => _q.set(at[0] + rnd(-2, 2), 0.4, at[1] - rnd(1.5, 3));
+  if (kind === 'clear') doJob({ at, look, clip: 'harvest', tool: 'sickle', dur: 5, per: 1.2, ico: '🌿', hit: () => { sfx('dig'); chips(0x6a9a2a, 10, spot()); }, done: () => { const r = after(L.clearPlot(S, i), 'Cleared by hand! (A tractor is faster 🚜)', top); if (r.ok) rewardFly({ wood: 1, stone: 1 }, F.x, F.z); updateFields(true); } });
+  if (kind === 'plant') doJob({ at, look, clip: 'plant', tool: 'seeds', dur: 3.4, per: 0.9, ico: CROPS[crop].ico, hit: () => puff(spot().setY(1), 6, 0xe8d8a0, { size: 0.12, speed: 2.5, life: 0.6, grav: 9 }), done: () => { after(L.plant(S, i, crop, now()), `${CROPS[crop].name} sown! Now 💧 water it`, top); sfx('dig'); updateFields(true); } });
+  if (kind === 'water') { if (L.count(S, 'water') < CROPS[S.plots[i].crop].water) { after(L.water(S, i, now())); return; } doJob({ at, look, clip: 'water', tool: 'can', dur: 2.8, ico: '💧', start: () => sfx('pour'), tick: () => { if (Math.random() < 0.8) puff(front(0.9).setY(0.7), 1, 0x8ad8ff, { size: 0.2, speed: 0.4, life: 0.5, grav: 9 }); }, done: () => { const r = after(L.water(S, i, now()), 'Watered 💧', top); if (r.ok) sfx('splash'); updateFields(true); } }); }
+  if (kind === 'harvest') doJob({ at, look, clip: 'harvest', tool: 'sickle', dur: 4.5, per: 1.2, ico: '🧺', hit: () => { sfx('dig'); chips(0xe8c050, 10, spot()); }, done: () => { const r = after(L.harvest(S, i, now()), null, top); if (r.ok) { popText(`+${r.got.n} ${ITEMS[r.got.item].ico} ${ITEMS[r.got.item].name}`, top, '#ffe066', 26, 1.3); sfx('coins'); rewardFly({ [r.got.item]: r.got.n, fodder: 1 }, F.x, F.z); } updateFields(true); } });
+}
+function shakeMango() {
+  const ripe = mangoFruit.filter(m => m.visible); if (!ripe.length) { say(me, 'Abhi kachche hain… come back soon 🥭', 2); return; }
+  doJob({ at: LAY.mango.at, look: [LAY.mango.x, LAY.mango.z], clip: 'push', dur: 2, ico: '🥭', per: 0.5, hit: () => { sfx('wood'); puff(_p.set(LAY.mango.x + rnd(-2, 2), rnd(4, 6), LAY.mango.z + rnd(-2, 2)), 3, 0x4a9a2a, { size: 0.3, speed: 1.5, life: 1.2, grav: 3 }); },
+    done: () => { const n = Math.min(ripe.length, 2 + Math.floor(Math.random() * 2)); for (let i = 0; i < n; i++) { const m = ripe[i]; m.visible = false; const f = lambertize(M.mango()); f.scale.setScalar(1.6); f.position.copy(m.position); scene.add(f); falling.push({ f, vy: 0, t: 0, d: i * 0.15 }); } sfx('plop'); setTimeout(() => { after(L.found(S, 'mango', { mango: n }, 4), `+${n} 🥭`); sfx('coins'); rewardFly({ mango: n }, LAY.mango.x, LAY.mango.z); }, 1000); } });
 }
 const falling = [];
-function shakeMango() {
-  const ripe = mangoT.userData.mangoes.filter(m => m.visible); if (!ripe.length) { say(me, 'Abhi kachche hain… come back soon 🥭', 2); return; }
-  doJob({ at: LAY.mango.at, look: [LAY.mango.x, LAY.mango.z], clip: 'push', dur: 1.6, ico: '🥭', per: 0.4, hit: () => { sfx('wood'); puff(_p.set(LAY.mango.x + rnd(-2, 2), rnd(4, 6), LAY.mango.z + rnd(-2, 2)), 3, 0x4a9a2a, { size: 0.3, speed: 1.5, life: 1.2, grav: 3 }); },
-    tick: (dt, t) => mangoT.rotation.set(Math.sin(t * 31) * 0.03, 0, Math.sin(t * 27) * 0.035),
-    done: () => { mangoT.rotation.set(0, 0, 0); const n = Math.min(ripe.length, 2 + Math.floor(Math.random() * 2)); for (let i = 0; i < n; i++) { const m = ripe[i]; m.visible = false; const p = m.getWorldPosition(new THREE.Vector3()), f = lambertize(M.mango()); f.position.copy(p); scene.add(f); falling.push({ f, vy: 0, t: 0, d: i * 0.15 }); }
-      sfx('plop'); setTimeout(() => { if (Math.random() < 0.5) { say(me, 'Aaah! Sar pe gira! 🤕', 1.8); me.a.setFace('wow', 1.2); } }, 500); setTimeout(() => { after(L.found(S, 'mango', { mango: n }, 4), `+${n} 🥭`); sfx('coins'); rewardFly({ mango: n }, LAY.mango.x, LAY.mango.z); }, 1000); } });
+function updateMango(dt) { if ((G.mangoT = (G.mangoT || 0) - dt) <= 0) { G.mangoT = 14; const h = mangoFruit.find(m => !m.visible); if (h) h.visible = true; } for (const q of falling) { q.t += dt; if (q.t < q.d) continue; q.vy -= 22 * dt; q.f.position.y += q.vy * dt; if (q.f.position.y < 0.2) { q.f.position.y = 0.2; q.vy = -q.vy * 0.35; } if (q.t > 0.9 + q.d) { q.f.position.lerp(_p.set(me.x, 1.2, me.z), 1 - Math.exp(-10 * dt)); q.f.scale.multiplyScalar(0.94); } if (q.t > 1.4 + q.d) { scene.remove(q.f); q.done = 1; } } for (let i = falling.length - 1; i >= 0; i--) if (falling[i].done) falling.splice(i, 1); }
+
+// ---------------- the farm machines ----------------
+const VEH = []; let veh = null, bullSrc = null;
+function makeVehicles() {
+  const g = LAY.garage;
+  const tr = V.tractor(0xc8202a); Object.assign(tr, { x: g.tractor[0], z: g.tractor[1], ry: PI, speed: 0, steer: 0, name: '🚜 Tractor', impl: null, implObj: null, lowered: false, crop: 'wheat' }); scene.add(tr.obj); VEH.push(tr); setImpl(tr, 'plough');
+  const hv = V.harvester(0x2a8a3a); Object.assign(hv, { x: g.x - 4, z: g.z - 1, ry: PI, speed: 0, steer: 0, name: '🌾 Combine Harvester' }); scene.add(hv.obj); VEH.push(hv);
+  const ct = V.bullockCart(() => A.animal('bull', 0xf4f0e8)); Object.assign(ct, { x: g.cart[0] + 4, z: g.cart[1], ry: PI, speed: 0, steer: 0, name: '🐂 Bullock Cart' }); scene.add(ct.obj); VEH.push(ct);
+  for (const v of VEH) { v.obj.position.set(v.x, 0, v.z); v.obj.rotation.y = v.ry; }
+  // a village tractor with a trolley drives up and down the pakka road
+  const ai = V.tractor(0x2a5ad8); const tl = V.trolley(0xe8a020); tl.position.copy(ai.hitch.position); ai.obj.add(tl); for (let i = 0; i < 4; i++) { const s = strawStack(0.9, 0.9); s.position.set((i % 2 - 0.5) * 0.9, 0.2, -1.6 - Math.floor(i / 2) * 1.1); tl.userData.load.add(s); } Object.assign(ai, { x: -90, z: 64.5, ry: PI / 2, speed: 5, steer: 0, ai: 1 }); scene.add(ai.obj); aiTractor = ai;
 }
-function updateMango(dt) {
-  if ((G.mangoT = (G.mangoT || 0) - dt) <= 0) { G.mangoT = 14; const h = mangoT.userData.mangoes.find(m => !m.visible); if (h) h.visible = true; }
-  for (const q of falling) { q.t += dt; if (q.t < q.d) continue; q.vy -= 22 * dt; q.f.position.y += q.vy * dt; if (q.f.position.y < 0.16) { q.f.position.y = 0.16; q.vy = -q.vy * 0.35; } if (q.t > 0.9 + q.d) { q.f.position.lerp(_p.set(me.x, 1.2, me.z), 1 - Math.exp(-10 * dt)); q.f.scale.multiplyScalar(0.94); } if (q.t > 1.4 + q.d) { scene.remove(q.f); q.done = 1; } }
-  for (let i = falling.length - 1; i >= 0; i--) if (falling[i].done) falling.splice(i, 1);
+let aiTractor = null;
+const IMPL = { plough: V.plough, seeder: V.seeder, trolley: () => V.trolley(0x2a6ab0) };
+function setImpl(v, k) { if (v.implObj) v.obj.remove(v.implObj); v.impl = k; v.implObj = k ? IMPL[k]() : null; if (v.implObj) { v.implObj.position.copy(v.hitch.position); v.implObj.traverse(q => { if (q.isMesh) q.castShadow = true; }); v.obj.add(v.implObj); } v.lowered = false; }
+function enterVeh(v) { if (G.mini || build) return; cancelJobs(); closeBubble(); veh = v; me.stop(); hold(me, null); me.a.play('drive'); $('hud').classList.add('driving'); camS.dist = v.kind === 'harvester' ? 14 : 11; camS.pitch = 0.42; camS.yaw = v.ry + PI; sfx(v.kind === 'cart' ? 'moo' : 'pop'); if (v.kind !== 'cart') sfx('gateGood', 0.1); toolBtn(); rebuildGrid(); say(me, v.kind === 'cart' ? 'Chal Bhola, chal Shera! 🐂' : 'Vroom vroom! 🚜', 1.6); }
+function exitVeh() { if (!veh) return; const v = veh; v.speed = 0; veh = null; $('hud').classList.remove('driving'); $('workBar').classList.remove('show'); let x = v.x + Math.cos(v.ry) * (v.wid / 2 + 1), z = v.z - Math.sin(v.ry) * (v.wid / 2 + 1); for (let i = 0; i < 12 && !walkable(x, z); i++) { const a = i / 12 * PI * 2; x = v.x + Math.cos(a) * (v.wid / 2 + 1.6); z = v.z + Math.sin(a) * (v.wid / 2 + 1.6); } me.x = x; me.z = z; me.y = 0; me.ry = v.ry; camS.dist = 7; camS.pitch = 0.36; me.a.play('idle'); rebuildGrid(); }
+function toolBtn() { const b = $('toolB'), v = veh; if (!v) return; const has = v.kind === 'tractor' && v.impl && v.impl !== 'trolley'; b.style.display = has ? '' : 'none'; if (has) { b.innerHTML = v.lowered ? `⬆️<small>RAISE</small>` : `⬇️<small>LOWER ${v.impl === 'plough' ? 'PLOUGH' : 'SEEDER'}</small>`; b.classList.toggle('on', v.lowered); } }
+$('toolB').onclick = () => { if (!veh) return; veh.lowered = !veh.lowered; sfx('pop'); toolBtn(); if (veh.lowered) say(me, veh.impl === 'plough' ? 'Ab jutaai shuru! 🚜' : 'Beej daal rahe hain! 🌱', 1.4); };
+$('exitB').onclick = () => { sfx('pop'); exitVeh(); };
+const DRV = { steer: 0, gas: 0, brake: 0 };
+{ const W = $('wheel'); let id = null, x0 = 0; W.addEventListener('pointerdown', e => { id = e.pointerId; W.setPointerCapture(id); x0 = e.clientX; }); W.addEventListener('pointermove', e => { if (e.pointerId !== id) return; DRV.steer = clamp((e.clientX - x0) / 60, -1, 1); W.style.transform = `rotate(${DRV.steer * 110}deg)`; }); const up = e => { if (e.pointerId !== id) return; id = null; DRV.steer = 0; W.style.transform = ''; }; W.addEventListener('pointerup', up); W.addEventListener('pointercancel', up);
+  for (const [el, k] of [[$('gas'), 'gas'], [$('brake'), 'brake']]) { el.addEventListener('pointerdown', e => { e.preventDefault(); el.setPointerCapture(e.pointerId); DRV[k] = 1; el.classList.add('on'); }); const off = () => { DRV[k] = 0; el.classList.remove('on'); }; el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); } }
+function vehBlocked(v, x, z) { for (const k of [-1, 0, 1]) { const px = x + Math.sin(v.ry) * k * v.len * 0.4, pz = z + Math.cos(v.ry) * k * v.len * 0.4; if (px < BOUND.x0 + 1 || px > BOUND.x1 - 1 || pz < BOUND.z0 + 1 || pz > BOUND.z1 - 1) return true; for (const c of colliders) { if (c.r !== undefined) { if (Math.hypot(px - c.x, pz - c.z) < c.r + v.wid * 0.4) return true; } else if (px > c.x0 - v.wid * 0.4 && px < c.x1 + v.wid * 0.4 && pz > c.z0 - v.wid * 0.4 && pz < c.z1 + v.wid * 0.4) return true; } for (const r of buildingRects()) if (px > r.x0 - 0.8 && px < r.x1 + 0.8 && pz > r.z0 - 0.8 && pz < r.z1 + 0.8) return true; } return false; }
+function updateVehicles(dt) {
+  if (aiTractor) { const a = aiTractor; a.x += Math.sin(a.ry) * a.speed * dt; if (a.x > 92 && a.ry > 0) a.ry = -PI / 2; if (a.x < -92 && a.ry < 0) a.ry = PI / 2; a.z = a.ry > 0 ? 64.5 : 67.5; for (const w of a.wheels) w.w.rotation.x += a.speed * dt / w.r; a.obj.position.set(a.x, 0, a.z); a.obj.rotation.y = a.ry; if (Math.hypot(a.x - me.x, a.z - me.z) < 30 && Math.random() < dt * 0.3) sfx('horn'); }
+  for (const v of VEH) if (v.bulls && v !== veh) for (const b of v.bulls) { b.play('idle'); b.update(dt); }
+  if (!veh) return; const v = veh, k = keys;
+  const gas = Math.max(DRV.gas, k.arrowup || k.w ? 1 : 0), brake = Math.max(DRV.brake, k.arrowdown || k.s ? 1 : 0), st = DRV.steer || ((k.arrowleft || k.a ? 1 : 0) - (k.arrowright || k.d ? 1 : 0)) * -1;
+  const ox = v.x, oz = v.z, ory = v.ry; V.drive(v, dt, gas, brake, -st);
+  if (vehBlocked(v, v.x, v.z)) { v.x = ox; v.z = oz; v.ry = ory; v.speed = -v.speed * 0.25; v.obj.position.set(v.x, 0, v.z); v.obj.rotation.y = v.ry; if (!v.bumpT || G.t - v.bumpT > 1) { v.bumpT = G.t; sfx('crash', 0, null); E.shake = 0.2; vib(30); } }
+  // the driver sits in the seat
+  v.seat.getWorldPosition(_p); me.x = _p.x; me.z = _p.z; me.y = _p.y - 0.55; me.ry = v.ry; me.a.obj.position.set(_p.x, me.y, _p.z); me.a.obj.rotation.y = v.ry; me.a.play('drive');
+  $('speedo').innerHTML = `${Math.round(Math.abs(v.speed) * 3.6)}<small>km/h${v.kind === 'tractor' && v.impl ? ' · ' + (v.impl === 'plough' ? '🚜 plough' : v.impl === 'seeder' ? '🌱 ' + CROPS[v.crop].name : '🛒 trolley') : ''}</small>`;
+  if (v.kind !== 'cart' && Math.abs(v.speed) > 0.3 && Math.random() < dt * 8) puff(_p.set(v.x - Math.sin(v.ry) * 0.5 + 0.3, 2.6, v.z - Math.cos(v.ry) * 0.5), 1, 0x6a6a6a, { size: 0.5, speed: 0.6, life: 1, grav: -1.2 });
+  if (Math.abs(v.speed) > 1 && Math.random() < dt * 6) puff(_p.set(v.x - Math.sin(v.ry) * v.len / 2, 0.3, v.z - Math.cos(v.ry) * v.len / 2), 1, 0xc8b090, { size: 0.9, speed: 0.8, life: 1, grav: -0.3 });
+  // field work: the plough or seed drill behind the tractor, the harvester's header in front
+  let wk = null; if (v.kind === 'tractor' && v.lowered && (v.impl === 'plough' || v.impl === 'seeder')) wk = [v.impl, -2.4, 2.4]; if (v.kind === 'harvester') wk = ['harvest', 2.8, 4.2];
+  if (v.implObj && v.impl !== 'trolley') v.implObj.position.y = v.hitch.position.y + (v.lowered ? -0.35 : 0);
+  const wb = $('workBar'); if (wk && Math.abs(v.speed) > 0.4) { const px = v.x + Math.sin(v.ry) * wk[1], pz = v.z + Math.cos(v.ry) * wk[1], F = fieldAt(px, pz); if (F) { workField(F, wk[0], px, pz, wk[2]); v.working = true; if (F.work === wk[0]) { wb.innerHTML = `${wk[0] === 'plough' ? '🚜 Ploughing' : wk[0] === 'seeder' ? '🌱 Sowing ' + CROPS[v.crop].name : '🌾 Harvesting'} · Field ${F.i + 1}<div class="bar"><i style="width:${Math.round((F.prog || 0) / 0.82 * 100)}%"></i></div>`; wb.classList.add('show'); } } else v.working = false; } else { v.working = false; if (!wk) wb.classList.remove('show'); }
 }
 
-// ---------------- what you can tap, and the bubble of actions ----------------
-// a target: { k, x, z, h (bubble height), r (tap size in metres), title(), acts() → [{ ico, label, fn, dis, hint }] }
+// ---------------- what you can tap or walk up to ----------------
+// a target: { k, x, z, h, r, title(), acts() → [{ ico, label, fn, dis, hint }] }
 const targets = [];
-function addTarget(t) { targets.push(t); return t; }
 const costTxt = c => Object.entries(c).map(([k, v]) => `${k === 'coins' ? '🪙' : ITEMS[k].ico}${v}`).join(' ');
+const T0 = t => targets.push(t);
 function setupTargets() {
-  addTarget({ k: 'house', x: LAY.house.x, z: LAY.house.z + 1, h: 6, r: 6, title: () => S.house ? 'Your Home 🏠' : 'Ancestral House (broken)', acts: () => S.house ? [{ ico: '🏠', label: 'VISIT', hint: 'reach', fn: () => doJob({ at: LAY.house.door, look: [LAY.house.x, LAY.house.z], dur: 0.2, done: () => { after(L.event(S, 'reach', 'house')); houseInfo(); } }) }] : [{ ico: '👀', label: 'LOOK', hint: 'reach', fn: () => doJob({ at: LAY.house.door, look: [LAY.house.x, LAY.house.z], dur: 0.6, done: () => { after(L.event(S, 'reach', 'house')); say(me, 'Dada ji ka ghar… it needs love! 🥺', 2.6); } }) }, { ico: '🔨', label: 'REPAIR', hint: 'repair', fn: () => repairJob('house') }] });
-  addTarget({ k: 'well', x: LAY.well.x, z: LAY.well.z, h: 3.2, r: 2.6, title: () => S.well ? 'Village Well' : `Broken Well · ${costTxt(REPAIRS.well.cost)}`, acts: () => S.well ? [{ ico: '🪣', label: 'WATER +5', hint: 'water', fn: () => fillWater('well') }] : [{ ico: '🔨', label: 'REPAIR', hint: 'repair', fn: () => repairJob('well') }] });
-  addTarget({ k: 'pond', x: LAY.pond.ghat[0] + 1.5, z: LAY.pond.ghat[1], h: 1.5, r: 2.5, title: () => 'Pond Ghat', acts: () => [{ ico: '🪣', label: 'WATER +3', hint: 'water', fn: () => fillWater('pond') }] });
-  addTarget({ k: 'wood', x: LAY.wood.x, z: LAY.wood.z, h: 2.4, r: 3, title: () => 'Wood Pile', acts: () => [{ ico: '🪓', label: 'CHOP', hint: 'wood', fn: chopWood }] });
-  addTarget({ k: 'quarry', x: LAY.quarry.x, z: LAY.quarry.z + 1, h: 4, r: 4, title: () => 'Stone Quarry', acts: () => [{ ico: '⛏️', label: 'BREAK', hint: 'stone', fn: breakStone }] });
-  addTarget({ k: 'stall', x: LAY.stall.x, z: LAY.stall.z, h: 3.4, r: 2.6, title: () => "Mohan's Stall", acts: () => [{ ico: '🛒', label: 'MARKET', hint: 'stall', fn: () => doJob({ at: LAY.stall.at, look: [LAY.stall.x, LAY.stall.z], dur: 0.1, done: () => openMarket() }) }] });
-  addTarget({ k: 'pen', x: LAY.pen.x, z: LAY.pen.z, h: 3, r: 5, title: () => `Animal Pen (${S.animals.length}/${PEN_SIZE})`, acts: penActs });
-  addTarget({ k: 'mango', x: LAY.mango.x, z: LAY.mango.z, h: 6.5, r: 3, title: () => 'Mango Tree', acts: () => [{ ico: '🥭', label: 'SHAKE', hint: 'mango', fn: shakeMango }] });
-  addTarget({ k: 'jetty', x: LAY.jetty.x, z: LAY.jetty.z, h: 1.6, r: 2.5, title: () => 'Fishing Jetty', acts: () => [{ ico: '🎣', label: 'FISH', hint: 'fish', fn: () => doJob({ at: [LAY.jetty.x, LAY.jetty.z + 3.4], look: [LAY.jetty.x, LAY.jetty.z - 8], dur: 0.1, done: startFishing }) }] });
-  addTarget({ k: 'cricket', x: LAY.cricket.x, z: LAY.cricket.z, h: 2, r: 5, title: () => 'Gully Cricket', acts: () => [{ ico: '🏏', label: 'BAT', hint: 'cricket', fn: () => doJob({ at: [LAY.cricket.bat[0], LAY.cricket.bat[1] + 1.5], look: LAY.cricket.bowl, dur: 0.1, done: startCricket }) }] });
-  LAY.plots.forEach(([x, z], i) => addTarget({ k: 'plot' + i, plot: i, x, z, h: 1.8, r: 4.2, title: () => { const p = S.plots[i]; return p.st === 'weeds' ? 'Weedy Field' : p.st === 'empty' ? 'Empty Field: plant a crop' : `${CROPS[p.crop].ico} ${CROPS[p.crop].name} ${L.plotAction(p, now()) === 'growing' ? Math.floor(L.cropProgress(p, now()) * 100) + '%' : ''}`; }, acts: () => plotActs(i) }));
+  T0({ k: 'house', x: LAY.house.x, z: LAY.house.z + 2, h: 6, r: 7, title: () => S.house ? 'Your Home 🏠' : 'Ancestral House (broken)', acts: () => S.house ? [{ ico: '🏠', label: 'HOME', hint: 'reach', fn: () => doJob({ at: LAY.house.door, look: [LAY.house.x, LAY.house.z], dur: 0.2, done: () => { after(L.event(S, 'reach', 'house')); houseInfo(); } }) }] : [{ ico: '👀', label: 'LOOK', hint: 'reach', fn: () => doJob({ at: LAY.house.door, look: [LAY.house.x, LAY.house.z], clip: 'fold', dur: 1.2, done: () => { after(L.event(S, 'reach', 'house')); say(me, 'Dada ji ka ghar… it needs love! 🥺', 2.6); } }) }, { ico: '🔨', label: 'REPAIR', hint: 'repair', fn: () => repairJob('house') }] });
+  T0({ k: 'well', x: LAY.well.x, z: LAY.well.z, h: 3, r: 2.6, title: () => S.well ? 'Village Well' : `Broken Well · ${costTxt(REPAIRS.well.cost)}`, acts: () => S.well ? [{ ico: '🪣', label: 'WATER +5', hint: 'water', fn: () => fillWater('well') }] : [{ ico: '🔨', label: 'REPAIR', hint: 'repair', fn: () => repairJob('well') }] });
+  T0({ k: 'tubewell', x: LAY.tubewell.x, z: LAY.tubewell.z, h: 4, r: 3, title: () => 'Tube-well Pump', acts: () => [{ ico: '💧', label: 'PUMP +10', hint: 'water', fn: () => fillWater('tube') }] });
+  T0({ k: 'pond', x: LAY.pond.ghat[0] + 1.5, z: LAY.pond.ghat[1], h: 1.5, r: 2.5, title: () => 'Pond Ghat', acts: () => [{ ico: '🪣', label: 'WATER +3', hint: 'water', fn: () => fillWater('pond') }] });
+  T0({ k: 'wood', x: LAY.wood.x, z: LAY.wood.z, h: 2.4, r: 3, title: () => 'Wood Pile', acts: () => [{ ico: '🪓', label: 'CHOP', hint: 'wood', fn: chopWood }] });
+  T0({ k: 'quarry', x: LAY.quarry.x, z: LAY.quarry.z + 1, h: 4, r: 4, title: () => 'Stone Quarry', acts: () => [{ ico: '⛏️', label: 'BREAK', hint: 'stone', fn: breakStone }] });
+  T0({ k: 'stall', x: LAY.stall.x, z: LAY.stall.z, h: 3, r: 2.6, title: () => "Mohan's Stall", acts: () => [{ ico: '🛒', label: 'MARKET', hint: 'stall', fn: () => doJob({ at: LAY.stall.at, look: [LAY.stall.x, LAY.stall.z], dur: 0.1, done: () => openMarket() }) }] });
+  T0({ k: 'mandi', x: LAY.mandi.x, z: LAY.mandi.z, h: 4, r: 6, title: () => 'Krishi Mandi (bulk sale)', acts: () => [{ ico: '⚖️', label: 'SELL', hint: 'stall', fn: () => doJob({ at: LAY.mandi.at, look: [LAY.mandi.x, LAY.mandi.z], dur: 0.1, done: () => openMarket(false, true) }) }] });
+  T0({ k: 'dairyShop', x: LAY.dairyShop.x, z: LAY.dairyShop.z, h: 4, r: 4, title: () => 'Milk Collection Centre', acts: () => [{ ico: '🥛', label: 'SELL MILK', fn: () => doJob({ at: LAY.dairyShop.at, look: [LAY.dairyShop.x, LAY.dairyShop.z], dur: 0.1, done: () => openMarket(false, false, 'milk') }) }] });
+  T0({ k: 'pen', x: LAY.dairy.x, z: LAY.dairy.z, h: 3.5, r: 9, title: () => `Dairy Shed (${S.animals.filter(a => a.kind !== 'chicken').length} cattle)`, acts: () => penActs('cattle') });
+  T0({ k: 'poultry', x: LAY.poultry.x, z: LAY.poultry.z, h: 3, r: 8, title: () => `Poultry Farm (${S.animals.filter(a => a.kind === 'chicken').length} hens)`, acts: () => penActs('chicken') });
+  T0({ k: 'mango', x: LAY.mango.x, z: LAY.mango.z, h: 7, r: 3, title: () => 'Mango Tree', acts: () => [{ ico: '🥭', label: 'SHAKE', hint: 'mango', fn: shakeMango }] });
+  T0({ k: 'jetty', x: LAY.jetty.x, z: LAY.jetty.z, h: 1.6, r: 2.5, title: () => 'Fishing Jetty', acts: () => [{ ico: '🎣', label: 'FISH', hint: 'fish', fn: () => doJob({ at: [LAY.jetty.x, LAY.jetty.z + 3.6], look: [LAY.jetty.x, LAY.jetty.z - 8], dur: 0.1, done: startFishing }) }] });
+  T0({ k: 'cricket', x: LAY.cricket.x, z: LAY.cricket.z, h: 2, r: 6, title: () => 'Gully Cricket', acts: () => [{ ico: '🏏', label: 'BAT', hint: 'cricket', fn: () => doJob({ at: [LAY.cricket.bat[0], LAY.cricket.bat[1] + 1.5], look: LAY.cricket.bowl, dur: 0.1, done: startCricket }) }] });
+  LAY.fields.forEach(([x, z], i) => T0({ k: 'plot' + i, plot: i, x, z, h: 1.6, r: 10, title: () => { const p = S.plots[i]; return `Field ${i + 1}: ` + (p.st === 'weeds' ? 'wild, needs ploughing' : p.st === 'empty' ? 'ploughed, ready to sow' : `${CROPS[p.crop].ico} ${CROPS[p.crop].name} ${L.plotAction(p, now()) === 'growing' ? Math.floor(L.cropProgress(p, now()) * 100) + '%' : ''}`); }, acts: () => fieldActs(i) }));
 }
-function plotActs(i) {
-  const p = S.plots[i], a = L.plotAction(p, now()), lv = L.level(S);
-  if (a === 'clear') return [{ ico: '🌿', label: 'CLEAR', hint: 'clear', fn: () => plotJob(i, 'clear') }];
-  if (a === 'plant') return Object.entries(CROPS).map(([id, c]) => ({ ico: c.ico, label: lv < c.level ? `LV ${c.level}` : `🪙${c.seed}`, dis: lv < c.level || S.coins < c.seed, hint: 'plant_' + id, fn: () => plotJob(i, 'plant', id) }));
-  if (a === 'water') return [{ ico: '💧', label: 'WATER', hint: 'water_plot', fn: () => plotJob(i, 'water') }];
-  if (a === 'harvest') return [{ ico: '🧺', label: 'HARVEST', hint: 'harvest', fn: () => plotJob(i, 'harvest') }];
+function fieldActs(i) {
+  const p = S.plots[i], a = L.plotAction(p, now()), lv = L.level(S), tr = VEH.find(v => v.kind === 'tractor'), hv = VEH.find(v => v.kind === 'harvester');
+  const drive = (v, impl) => ({ ico: impl === 'plough' ? '🚜' : impl === 'seeder' ? '🌱' : '🌾', label: impl === 'plough' ? 'TRACTOR' : impl === 'seeder' ? 'SEED DRILL' : 'COMBINE', fn: () => { if (impl) setImpl(v, impl); doJob({ at: [v.x + Math.cos(v.ry) * 1.8, v.z - Math.sin(v.ry) * 1.8], look: [v.x, v.z], dur: 0.1, done: () => { enterVeh(v); banner(impl === 'plough' ? '🚜 Plough the field' : impl === 'seeder' ? '🌱 Sow the field' : '🌾 Harvest the field', `Drive to Field ${i + 1}${impl ? ', tap ⬇️ LOWER' : ''} and drive over it`, 2.6); showFieldGuide(i); } }); } });
+  if (a === 'clear') return [{ ico: '🌿', label: 'BY HAND', hint: 'clear', fn: () => handField(i, 'clear') }, drive(tr, 'plough')];
+  if (a === 'plant') return [...Object.entries(CROPS).map(([id, c]) => ({ ico: c.ico, label: lv < c.level ? `LV ${c.level}` : `🪙${c.seed}`, dis: lv < c.level || S.coins < c.seed, hint: 'plant_' + id, fn: () => handField(i, 'plant', id) })), { ...drive(tr, 'seeder'), fn: () => chooseSeed(tr, i) }];
+  if (a === 'water') return [{ ico: '💧', label: 'WATER', hint: 'water_plot', fn: () => handField(i, 'water') }];
+  if (a === 'harvest') return [{ ico: '🧺', label: 'BY HAND', hint: 'harvest', fn: () => handField(i, 'harvest') }, drive(hv, null)];
   return [{ ico: '⏳', label: `${Math.floor(L.cropProgress(p, now()) * 100)}%`, dis: true, fn: () => {} }];
 }
-function penActs() {
-  const t = now(), hungry = S.animals.filter(a => L.animalState(a, t) === 'hungry'), ready = S.animals.filter(a => L.animalState(a, t) === 'ready'), out = [];
-  if (hungry.length) out.push({ ico: '🌾', label: 'FEED', hint: 'feed', fn: () => penWork('feed') });
-  if (ready.length) out.push({ ico: '🧺', label: 'COLLECT', hint: 'collect', fn: () => penWork('collect') });
-  out.push({ ico: '🐄', label: 'BUY', hint: 'buy', fn: () => doJob({ at: LAY.pen.gate, look: [LAY.pen.x, LAY.pen.z], dur: 0.1, done: openPen }) });
+function chooseSeed(tr, i) { const lv = L.level(S); openModal(`<h2>🌱 Seed Drill</h2><p>Which seed for Field ${i + 1}?</p><div class="list">${Object.entries(CROPS).map(([id, C2]) => `<div class="card ${lv < C2.level ? 'locked' : ''}"><div class="ico">${C2.ico}</div><div class="txt"><b>${C2.name}</b>${lv < C2.level ? '🔒 Level ' + C2.level : `Seeds 🪙${C2.seed} · 💧${C2.water} · ${C2.season}`}</div><button class="btn small green" data-c="${id}" ${lv < C2.level || S.coins < C2.seed ? 'disabled' : ''}>CHOOSE</button></div>`).join('')}</div><div class="row"><button class="btn small" id="cB">CANCEL</button></div>`); document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { closeModal(); tr.crop = b.dataset.c; setImpl(tr, 'seeder'); doJob({ at: [tr.x + Math.cos(tr.ry) * 1.8, tr.z - Math.sin(tr.ry) * 1.8], look: [tr.x, tr.z], dur: 0.1, done: () => { enterVeh(tr); banner('🌱 Sow ' + CROPS[tr.crop].name, `Drive to Field ${i + 1}, tap ⬇️ LOWER and drive over it`, 2.6); showFieldGuide(i); } }); }); $('cB').onclick = () => { sfx('pop'); closeModal(); }; }
+let fieldGuide = -1; function showFieldGuide(i) { fieldGuide = i; }
+function penActs(which) {
+  const t = now(), mine = S.animals.filter(a => (a.kind === 'chicken') === (which === 'chicken')), hungry = mine.filter(a => L.animalState(a, t) === 'hungry'), ready = mine.filter(a => L.animalState(a, t) === 'ready'), out = [];
+  if (hungry.length) out.push({ ico: '🌾', label: 'FEED', hint: 'feed', fn: () => penWork('feed', which) });
+  if (ready.length) out.push({ ico: which === 'chicken' ? '🥚' : '🥛', label: which === 'chicken' ? 'EGGS' : 'MILK', hint: 'collect', fn: () => penWork('collect', which) });
+  out.push({ ico: which === 'chicken' ? '🐔' : '🐄', label: 'BUY', hint: 'buy', fn: () => openPen(which) });
   return out;
 }
-function penWork(kind) {
-  const list = S.animals.filter(a => L.animalState(a, now()) === (kind === 'feed' ? 'hungry' : 'ready')); if (!list.length) return;
-  doJob({ at: LAY.pen.gate, look: [LAY.pen.x, LAY.pen.z], clip: kind === 'feed' ? 'chop' : 'milk', tool: kind === 'feed' ? 'fork' : 'bucket', dur: Math.min(3, 1.2 + list.length * 0.35), per: 0.75, ico: kind === 'feed' ? '🌾' : '🥛', hit: () => { if (kind === 'feed') { sfx('dig'); chips(0xe8c060, 6); } },
-    done: () => { let got = 0; for (const a of list) { const r = kind === 'feed' ? L.feed(S, a.uid, now()) : L.collect(S, a.uid, now()), h = herd.get(a.uid); if (r.ok) { got++; after(r); if (h) { if (kind === 'feed') { puff(_p.set(h.x, 0.6, h.z), 8, 0xd8b058, { size: 0.3, speed: 2, life: 0.7, grav: 6 }); h.a.play('eat'); h.eat = 3; } else { rewardFly({ [r.got.item]: r.got.n }, h.x, h.z); h.a.play('jump'); h.eat = 0.8; } } } else if (kind === 'feed') { after(r); break; } }
-      if (got) sfx(kind === 'feed' ? 'moo' : 'coins'); if (S.animals.some(a => a.kind === 'chicken')) sfx('squawk', 0.3); } });
+function penWork(kind, which) {
+  const list = S.animals.filter(a => (a.kind === 'chicken') === (which === 'chicken') && L.animalState(a, now()) === (kind === 'feed' ? 'hungry' : 'ready')); if (!list.length) return;
+  const P2 = which === 'chicken' ? LAY.poultry : LAY.dairy, at = which === 'chicken' ? LAY.poultry.at : [P2.x, P2.z + P2.d / 2 - 2.5];
+  doJob({ at, look: [P2.x, P2.z], clip: kind === 'feed' ? 'carry' : which === 'chicken' ? 'pickup' : 'fix', tool: kind === 'feed' ? 'basket' : which === 'chicken' ? 'basket' : 'bucket', dur: Math.min(4, 1.8 + list.length * 0.4), per: 0.9, ico: kind === 'feed' ? '🌾' : which === 'chicken' ? '🥚' : '🥛', hit: () => { if (kind === 'feed') chips(0xe8c060, 6); else sfx(which === 'chicken' ? 'squawk' : 'pour'); },
+    done: () => { let got = 0; for (const a of list) { const r = kind === 'feed' ? L.feed(S, a.uid, now()) : L.collect(S, a.uid, now()), h = herd.get(a.uid); if (r.ok) { got++; after(r); if (h) { if (kind === 'feed') { puff(_p.set(h.x, 0.6, h.z), 8, 0xd8b058, { size: 0.3, speed: 2, life: 0.7, grav: 6 }); h.eat = 4; h.a.play('eat'); } else rewardFly({ [r.got.item]: r.got.n }, h.x, h.z); } } else if (kind === 'feed') { after(r); break; } } if (got) sfx(kind === 'feed' ? 'moo' : 'coins'); } });
 }
-// moving targets (villagers, Moti, a naughty goat…) and your buildings, found on every tap
 function dynTargets() {
   const out = [];
-  for (const v of npcs) if (v.a.obj.visible) out.push({ k: 'npc_' + v.id, x: v.x, z: v.z, h: 2.6, r: 1.2, mov: v, title: () => `${v.N.ico} ${v.N.name}`, acts: () => npcActs(v) });
-  for (const v of extras) if (v.talk) out.push({ k: 'x_' + v.name, x: v.x, z: v.z, h: v.a.info && v.a.info.kid ? 2 : 2.6, r: 1.1, mov: v, title: () => v.name, acts: () => [{ ico: '💬', label: 'TALK', fn: () => chat(v) }] });
-  if (moti) out.push({ k: 'dog', x: moti.x, z: moti.z, h: 1.5, r: 1.1, mov: moti, title: () => '🐶 Moti', acts: () => [{ ico: '❤️', label: 'PET', hint: 'pet', fn: petDog }, { ico: '🦴', label: 'FETCH', fn: fetchStick }] });
+  for (const v of npcs) out.push({ k: 'npc_' + v.id, x: v.x, z: v.z, h: 2.2, r: 1, mov: v, title: () => `${v.N.ico} ${v.N.name}`, acts: () => npcActs(v) });
+  for (const v of extras) if (v.talk) out.push({ k: 'x_' + v.name, x: v.x, z: v.z, h: v.a.spec && v.a.spec.kid ? 1.5 : 2.2, r: 1, mov: v, title: () => v.name, acts: () => [{ ico: '💬', label: 'TALK', fn: () => chat(v) }] });
+  if (moti) out.push({ k: 'dog', x: moti.x, z: moti.z, h: 1, r: 0.9, mov: moti, title: () => '🐶 Moti', acts: () => [{ ico: '❤️', label: 'PET', hint: 'pet', fn: petDog }] });
+  for (const v of VEH) if (v !== veh) out.push({ k: 'veh_' + v.kind, x: v.x, z: v.z, h: v.kind === 'harvester' ? 4.2 : 3, r: v.len * 0.45, title: () => v.name, acts: () => { const go = { ico: '🚗', label: 'DRIVE', hint: 'drive', fn: () => doJob({ at: [v.x + Math.cos(v.ry) * (v.wid / 2 + 1), v.z - Math.sin(v.ry) * (v.wid / 2 + 1)], look: [v.x, v.z], dur: 0.1, done: () => enterVeh(v) }) }; if (v.kind !== 'tractor') return [go]; return [go, ...['plough', 'seeder', 'trolley'].filter(k => k !== v.impl).map(k => ({ ico: k === 'plough' ? '🚜' : k === 'seeder' ? '🌱' : '🛒', label: k === 'plough' ? 'PLOUGH' : k === 'seeder' ? 'SEEDER' : 'TROLLEY', fn: () => doJob({ at: [v.x - Math.sin(v.ry) * (v.len / 2 + 1.5), v.z - Math.cos(v.ry) * (v.len / 2 + 1.5)], look: [v.x, v.z], clip: 'fix', tool: 'hammer', dur: 1.6, per: 0.6, hit: () => sfx('hammer'), ico: '🔧', done: () => { setImpl(v, k); sfx('pop'); say(me, k === 'trolley' ? 'Trolley lag gayi! 🛒' : 'Fit ho gaya! 🔧', 1.4); } }) }))]; } });
   if (trea.on) out.push({ k: 'treasure', x: trea.x, z: trea.z, h: 1, r: 1.6, title: () => '✨ Something shiny!', acts: () => [{ ico: '⛏️', label: 'DIG', hint: 'dig', fn: digTreasure }] });
   if (G.ev && G.ev.target) out.push(G.ev.target());
   for (const b of S.buildings) { const B = BUILDINGS[b.id]; if (B.cat === 'Decor') continue; const r = L.rectOf(b.id, b.x, b.z, b.rot), at = [b.x, r.z1 + 1]; out.push({ k: 'b' + b.uid, x: b.x, z: b.z, h: 5, r: Math.max(r.x1 - r.x0, r.z1 - r.z0) / 2, title: () => `${B.ico} ${B.name}`, acts: () => b.id === 'kirana' ? [{ ico: '🛒', label: 'SHOP', fn: () => doJob({ at, look: [b.x, b.z], dur: 0.1, done: () => openMarket(true) }) }] : b.id === 'dairy' ? [{ ico: '🧀', label: 'PANEER', fn: () => doJob({ at, look: [b.x, b.z], dur: 0.1, done: openDairy }) }] : [{ ico: 'ℹ️', label: 'INFO', fn: () => info(b) }] }); }
   return out;
 }
-let sel = null;
 const allTargets = () => [...targets, ...dynTargets()];
-function pickTarget(sx, sy) {
-  let best = null, bd = 1e9;
-  for (const t of allTargets()) for (const yy of [0.3, t.h * 0.5]) {
-    const [x, y, ok] = project(_p.set(t.x, yy, t.z)); if (!ok) continue;
-    const px = Math.hypot(x - sx, y - sy), scale = innerHeight / (2 * Math.tan(cam.fov * PI / 360) * cam.position.distanceTo(_p)), lim = Math.max(30, t.r * scale * 0.85) + (t.mov ? 16 : 0), v = px / lim - (t.mov ? 0.35 : 0);
-    if (px < lim && v < bd) { bd = v; best = t; }
-  }
-  return best;
-}
-function openBubble(t) {
-  sel = t; const acts = t.acts(), B = $('bubble');
-  B.innerHTML = `<div class="t">${t.title()}</div><div class="row2">${acts.map((a, i) => `<button data-i="${i}" data-h="${a.hint || ''}" class="${a.dis ? '' : 'go'}" ${a.dis ? 'disabled' : ''}>${a.ico}<small>${a.label}</small></button>`).join('')}</div><div class="tail"></div>`;
-  B.querySelectorAll('button').forEach(b => b.onclick = e => { e.stopPropagation(); const a = acts[+b.dataset.i]; if (!a || a.dis) return; closeBubble(); sfx('pop'); a.fn(); });
-  B.classList.remove('show'); void B.offsetWidth; B.classList.add('show'); sfx('pop'); placeBubble();
-  if (t.mov && t.mov !== me) t.mov.lookAtMe = 2.5;
-  { const [, y] = project(_p.set(t.mov ? t.mov.x : t.x, t.h, t.mov ? t.mov.z : t.z)); if (y < 300 || y > innerHeight - 160) showSpot(t.mov ? t.mov.x : t.x, (t.mov ? t.mov.z : t.z) - 1.5); }
-}
+let sel = null;
+function pickTarget(sx, sy) { let best = null, bd = 1e9; for (const t of allTargets()) for (const yy of [0.3, t.h * 0.5]) { const [x, y, ok] = project(_p.set(t.x, yy, t.z)); if (!ok) continue; const dist = cam.position.distanceTo(_p); if (dist > 70) continue; const px = Math.hypot(x - sx, y - sy), scale = innerHeight / (2 * Math.tan(cam.fov * PI / 360) * dist), lim = Math.max(30, t.r * scale * 0.9) + (t.mov ? 14 : 0), v = px / lim - (t.mov ? 0.3 : 0); if (px < lim && v < bd) { bd = v; best = t; } } return best; }
+function openBubble(t) { sel = t; const acts = t.acts(), B = $('bubble'); B.innerHTML = `<div class="t">${t.title()}</div><div class="row2">${acts.map((a, i) => `<button data-i="${i}" data-h="${a.hint || ''}" class="${a.dis ? '' : 'go'}" ${a.dis ? 'disabled' : ''}>${a.ico}<small>${a.label}</small></button>`).join('')}</div><div class="tail"></div>`; B.querySelectorAll('button').forEach(b => b.onclick = e => { e.stopPropagation(); const a = acts[+b.dataset.i]; if (!a || a.dis) return; closeBubble(); sfx('pop'); a.fn(); }); B.classList.remove('show'); void B.offsetWidth; B.classList.add('show'); sfx('pop'); placeBubble(); if (t.mov && t.mov !== me) t.mov.lookAtMe = 2.5; }
 function closeBubble() { sel = null; $('bubble').classList.remove('show'); }
-function placeBubble() { if (!sel) return; const x0 = sel.mov ? sel.mov.x : sel.x, z0 = sel.mov ? sel.mov.z : sel.z; const [x, y, ok] = project(_p.set(x0, sel.h, z0)); const B = $('bubble'); B.style.left = clamp(x, 120, innerWidth - 120) + 'px'; B.style.top = clamp(y, 170, innerHeight - 30) + 'px'; if (!ok) closeBubble(); }
+function placeBubble() { if (!sel) return; const x0 = sel.mov ? sel.mov.x : sel.x, z0 = sel.mov ? sel.mov.z : sel.z; const [x, y, ok] = project(_p.set(x0, sel.h, z0)); const B = $('bubble'); B.style.left = clamp(x, 120, innerWidth - 120) + 'px'; B.style.top = clamp(y, 210, innerHeight - 190) + 'px'; if (!ok) closeBubble(); }
+// the contextual buttons: walk up to something and its actions appear on the right (like a real farming game)
+let near = null;
+function updateNear() {
+  if (G.mini || veh || build || job || modalOpen()) { if ($('acts').childElementCount) { $('acts').innerHTML = ''; near = null; } return; }
+  let best = null, bd = 1e9; for (const t of allTargets()) { const d = Math.hypot(t.x - me.x, t.z - me.z) - (t.r || 1); if (d < 2.2 && d < bd) { bd = d; best = t; } }
+  const key = best ? best.k + JSON.stringify(best.acts().map(a => a.label + a.dis)) : ''; if ($('acts')._k === key) return; $('acts')._k = key; near = best;
+  if (!best) { $('acts').innerHTML = ''; return; }
+  const acts = best.acts().slice(0, 4); $('acts').innerHTML = acts.map((a, i) => `<button data-i="${i}" data-h="${a.hint || ''}" ${a.dis ? 'disabled' : ''}>${a.ico}<small>${a.label}</small></button>`).join('') + `<div class="what">${best.title()}</div>`;
+  $('acts').querySelectorAll('button').forEach(b => b.onclick = e => { e.stopPropagation(); const a = acts[+b.dataset.i]; if (!a || a.dis) return; sfx('pop'); $('acts')._k = ''; a.fn(); });
+}
 
-// ---------------- the camera: from above, drag to look around, pinch to zoom; it follows you when you walk ----------------
-const camS = { x: 0, z: 18, dist: 17, yaw: 0.42, pitch: 0.74, follow: 0, tx: null, tz: null };
-const camP = new THREE.Vector3(0, 40, 60), camL = new THREE.Vector3();
+// ---------------- camera: behind your farmer (it turns as you walk); drag to look around, pinch to zoom ----------------
+const camS = { yaw: PI, pitch: 0.36, dist: 7, look: 0 };
+const camP = new THREE.Vector3(0, 30, 80), camL = new THREE.Vector3();
 function camera(dt) {
   let tx, ty, tz, lx, ly, lz, k = 6;
-  if (G.state === 'home') { const a = G.t * 0.05; lx = 0; ly = 0; lz = 0; tx = Math.sin(a) * 46; tz = Math.cos(a) * 46; ty = 30; k = 2; }
+  if (G.state === 'home') { const a = G.t * 0.04; lx = 0; ly = 4; lz = 10; tx = Math.sin(a) * 70; tz = Math.cos(a) * 70 + 10; ty = 34; k = 2; }
   else if (G.mini && G.mini.cam) { G.mini.cam(_p, _q); tx = _p.x; ty = _p.y; tz = _p.z; lx = _q.x; ly = _q.y; lz = _q.z; k = 4; }
+  else if (build) { lx = build.x; ly = 0; lz = build.z; tx = lx + Math.sin(camS.yaw) * 20; ty = 22; tz = lz + Math.cos(camS.yaw) * 20; k = 5; }
   else {
-    if (camS.tx !== null) { camS.x = damp(camS.x, camS.tx, 4, dt); camS.z = damp(camS.z, camS.tz, 4, dt); if (Math.hypot(camS.x - camS.tx, camS.z - camS.tz) < 0.3) camS.tx = camS.tz = null; }
-    else if (camS.follow <= 0 && (me.moving || job)) { camS.x = damp(camS.x, me.x, 2.2, dt); camS.z = damp(camS.z, me.z - 1, 2.2, dt); }
-    camS.follow -= dt; camS.x = clamp(camS.x, BOUND.x0, BOUND.x1); camS.z = clamp(camS.z, BOUND.z0, BOUND.z1);
-    const d = build ? Math.max(camS.dist, 34) : camS.dist, cp = Math.cos(camS.pitch), sp = Math.sin(camS.pitch);
-    lx = camS.x; ly = 0.5; lz = camS.z; tx = lx + Math.sin(camS.yaw) * cp * d; ty = sp * d; tz = lz + Math.cos(camS.yaw) * cp * d; k = 12;
+    const f = veh || me, h = veh ? 2.2 : 1.5; camS.look -= dt;
+    if (camS.look <= 0 && ((veh && Math.abs(veh.speed) > 0.5) || (!veh && me.moving))) camS.yaw = dampA(camS.yaw, f.ry + PI, veh ? 2.2 : 1.6, dt);
+    lx = f.x; ly = h; lz = f.z; let d = camS.dist; const cp = Math.cos(camS.pitch), sp = Math.sin(camS.pitch);
+    const roofAt = (x, z) => ROOFS.find(r => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1), mine = roofAt(lx, lz);
+    for (let s = d; s > 2.5; s -= 0.5) { const x = lx + Math.sin(camS.yaw) * cp * s, z = lz + Math.cos(camS.yaw) * cp * s, y = h + sp * s, r = roofAt(x, z); d = s; if ((walkable(x, z) || veh) && (!r || r === mine || y < r.h - 0.5 || y > r.h + 1.2)) break; }
+    tx = lx + Math.sin(camS.yaw) * cp * d; ty = h + sp * d; tz = lz + Math.cos(camS.yaw) * cp * d; k = 10;
+    if (mine && ty > mine.h - 0.4) ty = mine.h - 0.4;   // under a tin roof the camera stays below it
   }
-  camP.lerp(_p.set(tx, ty, tz), 1 - Math.exp(-k * dt)); camL.lerp(_q.set(lx, ly, lz), 1 - Math.exp(-k * dt));
+  camP.lerp(_p.set(tx, ty, tz), 1 - Math.exp(-k * dt)); camL.lerp(_q.set(lx, ly, lz), 1 - Math.exp(-(k + 4) * dt));
   if (window.__cam) window.__cam(camP, camL);
-  cam.position.copy(camP); cam.lookAt(camL); sky.position.copy(cam.position); updateFades(dt);
-  sun.position.set(camL.x - 22, 40, camL.z + 18); sun.target.position.set(camL.x, 0, camL.z); sun.target.updateMatrixWorld();
+  cam.position.copy(camP); cam.lookAt(camL); sky.position.copy(cam.position);
+  sun.position.set(camL.x - 26, 44, camL.z + 20); sun.target.position.set(camL.x, 0, camL.z); sun.target.updateMatrixWorld();
 }
-function showSpot(x, z) { camS.tx = clamp(x, BOUND.x0, BOUND.x1); camS.tz = clamp(z + 1, BOUND.z0, BOUND.z1); camS.follow = 3; }
-// touch: one finger drags the view (or taps), two fingers pinch to zoom
+// input: the joystick walks (camera-relative), a drag on the view looks around, a tap does things, pinch zooms
+const joy = { x: 0, y: 0, id: null }, keys = {};
 {
+  const J = $('joy'), K = $('knob');
+  const mv = e => { const r = J.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2; let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2); const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; } joy.x = dx; joy.y = dy; K.style.transform = `translate(${dx * 40}px,${dy * 40}px)`; };
+  J.addEventListener('pointerdown', e => { joy.id = e.pointerId; J.setPointerCapture(e.pointerId); mv(e); Audio.resume(); });
+  J.addEventListener('pointermove', e => { if (e.pointerId === joy.id) mv(e); });
+  const up = e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; K.style.transform = ''; }; J.addEventListener('pointerup', up); J.addEventListener('pointercancel', up);
   const gl = $('gl'), pts = new Map(); let drag = null, pinch = null;
   gl.addEventListener('pointerdown', e => { Audio.resume(); try { gl.setPointerCapture(e.pointerId); } catch (er) { /* fine */ } pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false }; else if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: camS.dist }; drag = null; } });
-  gl.addEventListener('pointermove', e => {
-    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; camS.dist = clamp(pinch.dist * pinch.d / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), 11, 45); return; }
-    if (!drag || G.mini) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 10) drag.moved = true;
-    if (drag.moved) { const k = 2 * Math.tan(cam.fov * PI / 360) * camS.dist / innerHeight, c = Math.cos(camS.yaw), s = Math.sin(camS.yaw), sp = Math.sin(camS.pitch); camS.x -= (c * dx + s * dy / sp) * k; camS.z -= (-s * dx + c * dy / sp) * k; camS.tx = camS.tz = null; camS.follow = 4; }
-    drag.x = e.clientX; drag.y = e.clientY;
-  });
-  const up = e => { const wasPinch = !!pinch; pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (drag && !drag.moved && !wasPinch && performance.now() - drag.t < 700) tap(e.clientX, e.clientY); if (pts.size === 0) drag = null; };
-  gl.addEventListener('pointerup', up); gl.addEventListener('pointercancel', e => { pts.delete(e.pointerId); drag = null; pinch = null; });
-  gl.addEventListener('wheel', e => { camS.dist = clamp(camS.dist + e.deltaY * 0.02, 11, 45); }, { passive: true });
+  gl.addEventListener('pointermove', e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; camS.dist = clamp(pinch.dist * pinch.d / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), 3.5, 24); return; } if (!drag || G.mini) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 10) drag.moved = true; if (drag.moved) { if (build) { const k = 0.06; build.fx -= (Math.cos(camS.yaw) * dx + Math.sin(camS.yaw) * dy) * k; build.fz -= (-Math.sin(camS.yaw) * dx + Math.cos(camS.yaw) * dy) * k; placeGhost(); } else { camS.yaw -= dx * 0.008; camS.pitch = clamp(camS.pitch + dy * 0.004, 0.1, 1.2); camS.look = 2.5; } } drag.x = e.clientX; drag.y = e.clientY; });
+  const end = e => { const wasPinch = !!pinch; pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (drag && !drag.moved && !wasPinch && performance.now() - drag.t < 600) tap(e.clientX, e.clientY); if (pts.size === 0) drag = null; };
+  gl.addEventListener('pointerup', end); gl.addEventListener('pointercancel', e => { pts.delete(e.pointerId); drag = null; pinch = null; });
+  gl.addEventListener('wheel', e => { camS.dist = clamp(camS.dist + e.deltaY * 0.01, 3.5, 24); }, { passive: true });
+  addEventListener('keydown', e => { keys[e.key.toLowerCase()] = 1; }); addEventListener('keyup', e => { keys[e.key.toLowerCase()] = 0; });
 }
 const _ray = new THREE.Raycaster(), _ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function groundAt(cx, cy) { _ray.setFromCamera(new THREE.Vector2(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1), cam); return _ray.ray.intersectPlane(_ground, new THREE.Vector3()); }
@@ -373,240 +439,188 @@ function tap(cx, cy) {
   if (G.state !== 'play' || modalOpen()) return;
   if (G.mini) { G.mini.tap(); return; }
   if (build) { const h = groundAt(cx, cy); if (h) { build.fx = h.x; build.fz = h.z; placeGhost(); } return; }
-  const t = pickTarget(cx, cy);
-  if (t) { if (sel && sel.k === t.k) { closeBubble(); return; } openBubble(t); return; }
-  closeBubble(); const h = groundAt(cx, cy); if (!h || Math.abs(h.x) > 50 || h.z < -45 || h.z > 40) return;
-  cancelJobs(); if (G.ev && G.ev.chasing) G.ev.chasing = false;
-  me.go(h.x, h.z); tapMark.position.set(h.x, 0.08, h.z); tapMark.visible = true; tapMark.userData.t = 0.8;
+  if (veh) return;
+  const t = pickTarget(cx, cy); if (t) { if (sel && sel.k === t.k) { closeBubble(); return; } openBubble(t); return; }
+  closeBubble(); const h = groundAt(cx, cy); if (!h || Math.hypot(h.x - me.x, h.z - me.z) > 60) return;
+  cancelJobs(); me.go(h.x, h.z, null, true); tapMark.position.set(h.x, 0.08, h.z); tapMark.visible = true; tapMark.userData.t = 0.8;
+}
+function walkTo(x, z) { cancelJobs(); me.go(x, z, null, true); tapMark.position.set(x, 0.08, z); tapMark.visible = true; tapMark.userData.t = 1.5; }
+function updateMe(dt) {
+  if (G.mini) { G.mini.update(dt); me.a.obj.position.set(me.x, me.y, me.z); me.a.obj.rotation.y = me.ry; me.a.update(dt); return; }
+  if (veh) { me.a.update(dt); return; }
+  let jx = joy.x, jy = joy.y; if (keys.a || keys.arrowleft) jx -= 1; if (keys.d || keys.arrowright) jx += 1; if (keys.w || keys.arrowup) jy -= 1; if (keys.s || keys.arrowdown) jy += 1; const l = Math.min(1, Math.hypot(jx, jy));
+  if (l > 0.15) {
+    if (me.path.length || job) { cancelJobs(); me.stop(); }
+    const fx = -Math.sin(camS.yaw), fz = -Math.cos(camS.yaw), rx = Math.cos(camS.yaw), rz = -Math.sin(camS.yaw), dx = fx * -jy + rx * jx, dz = fz * -jy + rz * jx, dl = Math.hypot(dx, dz) || 1;
+    me.ry = dampA(me.ry, Math.atan2(dx, dz), 12, dt); const sp = l > 0.85 ? 6.5 : l > 0.45 ? 3.6 : 1.8;
+    const nx = me.x + dx / dl * sp * dt, nz = me.z + dz / dl * sp * dt; if (walkable(nx, nz)) { me.x = nx; me.z = nz; } else if (walkable(nx, me.z)) me.x = nx; else if (walkable(me.x, nz)) me.z = nz;
+    me.moving = true; me.a.obj.position.set(me.x, 0, me.z); me.a.obj.rotation.y = me.ry; me.a.play(sp > 6 ? 'run' : sp > 3 ? 'jog' : 'walk');
+  } else {
+    updateJob(dt); me.speed = me.path.length && Math.hypot(me.path[me.path.length - 1][0] - me.x, me.path[me.path.length - 1][1] - me.z) > 12 ? 6.5 : 4.2; me.run = true; me.update(dt);
+    if (!job || !job.go) { if (me.moving) me.a.play(me.speed > 6 ? 'run' : 'jog'); else if (me.cheer > 0) { me.cheer -= dt; me.a.play('dance'); } else if (['run', 'jog', 'walk'].includes(me.a.clip)) me.a.play('idle'); }
+  }
+  me.a.update(dt);
 }
 
-// ---------------- Moti the dog ----------------
+// ---------------- Moti the dog, and treasure ----------------
 const trea = { on: false, x: 0, z: 0, t: 40, life: 0, mound: null };
-let stick = null;
-function petDog() { doJob({ at: [moti.x + Math.sin(moti.ry) * 1.1, moti.z + Math.cos(moti.ry) * 1.1], look: [moti.x, moti.z], clip: 'pet', dur: 1.6, ico: '❤️', start: () => { moti.hold = 1.8; moti.stop(); moti.a.play('beg'); sfx('woof'); me.a.setFace('bliss', 1.6); }, per: 0.4, hit: () => popText('❤️', _p.set(moti.x + rnd(-0.3, 0.3), 1.3, moti.z), '#ff6a8a', 26, 0.9), done: () => { after(L.event(S, 'pet'), 'Moti loves you! 🐶'); moti.a.play('jump'); moti.hold = 1; vib(20); } }); }
-function fetchStick() {
-  doJob({ at: [me.x, me.z], look: [me.x + Math.sin(me.ry) * 5, me.z + Math.cos(me.ry) * 5], clip: 'bowl', tool: 'stick', dur: 0.6, ico: '🦴', done: () => {
-    let tx = me.x + Math.sin(me.ry) * 10, tz = me.z + Math.cos(me.ry) * 10; for (let i = 0; i < 12 && !walkable(tx, tz); i++) { tx = me.x + rnd(-10, 10); tz = me.z + rnd(-10, 10); }
-    if (!stick) { stick = lambertize(C.tool('stick')); scene.add(stick); } stick.visible = true; stick.userData = { t: 0, fx: me.x, fz: me.z, tx, tz }; stick.rotation.set(0, 0, PI / 2);
-    say(moti, 'Woof woof! 🐕', 1.2); sfx('woof'); moti.fetch = 1;
-  } });
-}
-function updateStick(dt) {
-  if (!stick || !stick.visible) return; const U = stick.userData; U.t += dt;
-  if (U.t < 0.8) { const k = U.t / 0.8; stick.position.set(U.fx + (U.tx - U.fx) * k, 1.4 + Math.sin(k * PI) * 3, U.fz + (U.tz - U.fz) * k); stick.rotation.y += dt * 12; return; }
-  const carry = () => stick.position.set(moti.x + Math.sin(moti.ry) * 0.42, 0.5, moti.z + Math.cos(moti.ry) * 0.42);
-  if (moti.fetch === 1) { stick.position.set(U.tx, 0.05, U.tz); moti.go(U.tx, U.tz, () => { moti.fetch = 2; sfx('woof'); }); moti.fetch = 1.5; }
-  else if (moti.fetch === 2) { carry(); moti.go(me.x + 1, me.z + 1, () => { moti.fetch = 0; stick.visible = false; moti.a.play('jump'); moti.hold = 1.2; say(moti, '🦴❤️', 1.5, 1); after(L.found(S, 'fetch', { coins: 5 }, 3), '+🪙5 Good boy!'); rewardFly({ coins: 5 }, moti.x, moti.z); }); moti.fetch = 3; }
-  else if (moti.fetch === 3) carry();
-}
+function petDog() { doJob({ at: [moti.x + Math.sin(moti.ry) * 1.1, moti.z + Math.cos(moti.ry) * 1.1], look: [moti.x, moti.z], clip: 'crouch', dur: 1.8, ico: '❤️', start: () => { moti.hold = 2; moti.stop(); moti.a.play('idle2'); sfx('woof'); }, per: 0.5, hit: () => popText('❤️', _p.set(moti.x + rnd(-0.3, 0.3), 1.1, moti.z), '#ff6a8a', 26, 0.9), done: () => { after(L.event(S, 'pet'), 'Moti loves you! 🐶'); moti.a.play('jump'); moti.hold = 1; vib(20); } }); }
 function updateMoti(dt) {
-  const d = moti; d.hold = Math.max(0, (d.hold || 0) - dt);
-  if (!d.fetch && d.hold <= 0) {
-    let tx, tz, near = 2.5;
-    if (trea.on) { tx = trea.x + 0.9; tz = trea.z + 0.5; near = 0.4; if ((d.barkT = (d.barkT || 0) - dt) <= 0 && Math.hypot(d.x - trea.x, d.z - trea.z) < 2) { d.barkT = 2.4; sfx('bark'); say(d, 'Bhow! Bhow! ✨', 1.2); d.a.play('dig'); d.hold = 1.2; } }
-    else { tx = me.x - Math.sin(me.ry) * 1.6 + Math.cos(me.ry) * 1.2; tz = me.z - Math.cos(me.ry) * 1.6 - Math.sin(me.ry) * 1.2; }
+  const d = moti; d.hold = Math.max(0, (d.hold || 0) - dt); const tgt = veh || me;
+  if (d.hold <= 0) {
+    let tx, tz, nearD = 2.5;
+    if (trea.on) { tx = trea.x + 0.9; tz = trea.z + 0.5; nearD = 0.4; if ((d.barkT = (d.barkT || 0) - dt) <= 0 && Math.hypot(d.x - trea.x, d.z - trea.z) < 2) { d.barkT = 2.4; sfx('bark'); say(d, 'Bhow! Bhow! ✨', 1.2); d.a.play('eat'); d.hold = 1.2; } }
+    else { tx = tgt.x - Math.sin(tgt.ry) * (veh ? 4 : 1.8) + Math.cos(tgt.ry) * 1.4; tz = tgt.z - Math.cos(tgt.ry) * (veh ? 4 : 1.8) - Math.sin(tgt.ry) * 1.4; }
     const far = Math.hypot(tx - d.x, tz - d.z);
-    if (far > near + (d.moving ? 0 : 1.6) && (d.reT = (d.reT || 0) - dt) <= 0) { d.go(tx, tz); d.reT = 0.5; }
-    if (!d.path.length && !d.moving) { d.face(me.x, me.z, dt, 3); if ((d.idleT = (d.idleT || rnd(3, 6)) - dt) <= 0) { d.idleT = rnd(4, 8); d.a.play(pick(['sit', 'idle', 'idle', 'beg'])); d.hold = 2; } }
+    if (far > 30) { d.x = tx; d.z = tz; d.path = []; }
+    else if (far > nearD + (d.moving ? 0 : 1.4) && (d.reT = (d.reT || 0) - dt) <= 0) { d.go(tx, tz, null, true); d.reT = 0.5; }
+    if (!d.path.length && !d.moving && (d.idleT = (d.idleT || 3) - dt) <= 0) { d.idleT = rnd(4, 8); d.a.play(pick(['idle', 'idle2', 'sit', 'eat'])); d.hold = 2; }
   }
-  d.speed = Math.hypot(me.x - d.x, me.z - d.z) > 6 ? Math.max(9, me.speed + 1) : 6.5; d.update(dt);
-  if (d.moving) d.a.play(d.speed > 7 ? 'run' : 'walk'); else if (['run', 'walk'].includes(d.a.clip)) d.a.play('idle');
+  d.speed = Math.max(6, Math.hypot(tgt.x - d.x, tgt.z - d.z) > 6 ? 9 : 5); d.update(dt);
+  if (d.moving) d.a.play(d.speed > 6 ? 'run' : 'walk'); else if (['run', 'walk'].includes(d.a.clip)) d.a.play('idle');
   d.a.update(dt);
-  // treasure: Moti sniffs out a sparkle now and then (after you meet him)
-  if (S.done.includes('f1') && G.state === 'play' && !G.mini) {
-    if (!trea.on && (trea.t -= dt) <= 0) { for (let i = 0; i < 30; i++) { const a = rnd(0, PI * 2), r = rnd(7, 15), x = me.x + Math.cos(a) * r, z = me.z + Math.sin(a) * r; if (walkable(x, z) && !BLOCKED.some(b => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1)) { Object.assign(trea, { on: true, x, z, life: 70 }); trea.mound.position.set(x, 0, z); trea.mound.visible = true; sfx('bark'); break; } } const Qc = L.quest(S); trea.t = Qc && Qc.id === 'f5' ? rnd(5, 9) : rnd(50, 90); }
+  if (S.done.includes('f1') && G.state === 'play' && !G.mini && !veh) {
+    if (!trea.on && (trea.t -= dt) <= 0) { for (let i = 0; i < 30; i++) { const a = rnd(0, PI * 2), r = rnd(7, 15), x = me.x + Math.cos(a) * r, z = me.z + Math.sin(a) * r; if (walkable(x, z) && freeAt(x, z, 0)) { Object.assign(trea, { on: true, x, z, life: 70 }); trea.mound.position.set(x, 0, z); trea.mound.visible = true; sfx('bark'); break; } } const Qc = L.quest(S); trea.t = Qc && Qc.id === 'f5' ? rnd(5, 9) : rnd(60, 100); }
     if (trea.on) { if (Math.random() < dt * 5) puff(_p.set(trea.x + rnd(-0.5, 0.5), 0.4, trea.z + rnd(-0.5, 0.5)), 1, 0xffe066, { star: true, add: true, size: 0.45, speed: 1, life: 0.8, grav: -1.5 }); if ((trea.life -= dt) <= 0) { trea.on = false; trea.mound.visible = false; } }
   }
 }
-let chest = null;
-function digTreasure() {
-  const at = [trea.x, trea.z];
-  doJob({ at: [at[0], at[1] + 1.1], look: at, clip: 'dig', tool: 'pick', dur: 2, per: 0.6, ico: '💰', hit: () => { sfx('dig'); chips(0x8a6a42, 8, _p.set(at[0], 0.3, at[1])); }, done: () => {
-    if (!trea.on) return; trea.on = false; trea.mound.visible = false; const prize = pick([{ coins: 25 }, { coins: 40 }, { coins: 60 }, { wood: 4 }, { stone: 4 }, { coins: 100 }]);
-    after(L.found(S, 'treasure', prize, 12), '💰 Treasure! ' + rewardText(prize), _p.set(at[0], 2.5, at[1])); rewardFly(prize, at[0], at[1]);
-    sfx('coins'); sfx('fanfare', 0.2); vib(50); confetti(at[0], at[1]); me.cheer = 1.6; moti.a.play('jump'); moti.hold = 1.5;
-    chest.position.set(at[0], -0.6, at[1]); chest.rotation.y = me.ry + PI; chest.visible = true; chest.userData.t = 0; trea.t = rnd(40, 80);
-  } });
-}
-function makeChest() { const g = new THREE.Group(), wd = new THREE.MeshLambertMaterial({ color: 0x8a4a1a }), gd = new THREE.MeshLambertMaterial({ color: 0xffc21a, emissive: 0x5a3a00 }); const b = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 0.6), wd); b.position.y = 0.25; g.add(b); const band = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.1, 0.64), gd); band.position.y = 0.3; g.add(band); const lid = new THREE.Group(); lid.position.set(0, 0.5, -0.3); const lm = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.9, 10, 1, false, 0, PI), wd); lm.rotation.z = PI / 2; lm.position.z = 0.3; lid.add(lm); g.add(lid); const gold = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 6), gd); gold.position.y = 0.45; gold.scale.set(1.4, 0.5, 0.9); g.add(gold); g.userData = { lid, t: 9 }; g.visible = false; scene.add(g); return g; }
-function updateChest(dt) { if (!chest || !chest.visible) return; const U = chest.userData; U.t += dt; chest.position.y = Math.min(0, -0.6 + U.t * 2); U.lid.rotation.x = -Math.min(1.9, Math.max(0, U.t - 0.4) * 4); if (U.t > 3) { chest.scale.setScalar(Math.max(0.01, 1 - (U.t - 3) * 2)); if (U.t > 3.5) { chest.visible = false; chest.scale.setScalar(1); } } }
+function digTreasure() { const at = [trea.x, trea.z]; doJob({ at: [at[0], at[1] + 1.1], look: at, clip: 'chop', tool: 'pick', dur: 2.4, per: 1.1, ico: '💰', hit: () => { sfx('dig'); chips(0x8a6a42, 8, _p.set(at[0], 0.3, at[1])); }, done: () => { if (!trea.on) return; trea.on = false; trea.mound.visible = false; const prize = pick([{ coins: 25 }, { coins: 40 }, { coins: 60 }, { wood: 4 }, { stone: 4 }, { coins: 100 }]); after(L.found(S, 'treasure', prize, 12), '💰 Treasure! ' + rewardText(prize), _p.set(at[0], 2.5, at[1])); rewardFly(prize, at[0], at[1]); sfx('coins'); sfx('fanfare', 0.2); confetti(at[0], at[1]); me.a.play('yes'); moti.a.play('jump'); moti.hold = 1.5; trea.t = rnd(40, 80); } }); }
 
 // ---------------- the villagers: daily life, funny lines, quests and orders ----------------
 const LINES = {
   sarpanch: ['Chai peeyoge, beta? ☕', 'In my time we walked 10 km to school! Uphill! Both ways! 😤', 'A good village is one big family 🙏', 'Meri moonchh dekhi? 40 saal ki mehnat! 😎'],
-  ramu: ['Paani do, fasal lo! 💧', 'My back hurts, but my heart is happy 🌾', 'That goat ate my chappal last week! 😤', 'Mustard fields look like gold in winter ✨'],
-  shanti: ['My Gauri gives the sweetest milk! 🐄', 'Feed your animals with love 💛', 'These chickens never listen to me! 🐔', 'Come, have some lassi! 🥛'],
-  mohan: ['Taaza sabzi! Taaza taaza! 🥕', 'Best prices in the district, guaranteed* 😉', 'Bhai, mangoes are SO in demand! 🥭', 'Bandar ne phir kela chura liya! 🐒'],
+  ramu: ['Paani do, fasal lo! 💧', 'Tractor se jutaai, ekdum badhiya! 🚜', 'Mandi mein daam achha milta hai! ⚖️', 'Mustard fields look like gold in winter ✨'],
+  shanti: ['My Gauri gives the sweetest milk! 🐄', 'Feed your animals with love 💛', 'Doodh dairy pe becho, zyada paisa! 🥛', 'Come, have some lassi! 🥛'],
+  mohan: ['Taaza sabzi! Taaza taaza! 🥕', 'Best prices in the district, guaranteed* 😉', 'Bhai, mangoes are SO in demand! 🥭', 'Arre, aaj bahut bheed hai! 😅'],
   masterji: ['Two plus two is… four! Very good! 📚', 'Education is the light of the village 🪔', 'Who broke my chalk?! 😠', 'India has six lakh villages! 🇮🇳'],
 };
+const LOOK = {
+  sarpanch: { wear: 'dhoti', top: 0xf4f0e6, cloth: 0xf4f0e6, hat: 'pagdi', hatCol: 0xff8a1a, hair: 'buzzed', beard: 1, hairCol: 0xe0e0e0, skin: 0.3 },
+  ramu: { wear: 'dhoti', top: 0x8ab0d8, cloth: 0xf0ece0, hat: 'gamcha', hatCol: 0xe8302a, hair: 'buzzed', hairCol: 0x2a2a2a, skin: 0.15 },
+  shanti: { fem: 1, wear: 'saree', top: 0xffc21a, cloth: 0x2a9a5a, border: 0xffc21a, hair: 'buns', skin: 0.4 },
+  mohan: { wear: 'kurta', top: 0xffd23f, bottom: 0x3a4a7a, hat: 'topi', hair: 'parted', skin: 0.45 },
+  masterji: { wear: 'kurta', top: 0xd8c8a0, bottom: 0xf4f0e6, glasses: 1, hair: 'parted', hairCol: 0xb8b8b8, beard: 1, skin: 0.35 },
+};
+const F0 = LAY.fields[0];
 const SPOTS = {
-  sarpanch: [{ at: [-8.5, 3.6], look: [-8.5, 9], clip: 'sleep', dur: [10, 18], zzz: 1 }, { at: [-6, 4.5], look: [-3, 8], clip: 'talk', dur: [5, 8] }, { at: [-2.5, 9], look: [2, 12], clip: 'idle', dur: [4, 7] }],
-  ramu: [{ at: [-24, -8.2], look: [-24, -12], clip: 'reap', tool: 'sickle', dur: [6, 9] }, { at: [-33, -8.2], look: [-33, -12], clip: 'sow', tool: 'seeds', dur: [5, 8] }, { at: [-38, 10], look: [-36, 14], clip: 'idle', dur: [4, 6] }, { at: [-13, -8.2], look: [-13, -12], clip: 'water', tool: 'can', dur: [5, 7] }],
-  shanti: [{ at: [37.2, 12.6], look: [37, 14.5], clip: 'milk', tool: 'bucket', dur: [6, 9] }, { at: [16, 5.4], look: [16, 10], clip: 'idle', dur: [4, 6] }, { at: [41, 11.6], look: [39, 14.5], clip: 'talk', dur: [4, 6] }],
-  mohan: [{ at: [5, 0.6], look: [5, 6], clip: 'talk', dur: [6, 10], shout: 1 }, { at: [7.2, 0.8], look: [10, 6], clip: 'wave', dur: [3, 5] }, { at: [3, 0.7], look: [0, 4], clip: 'idle', dur: [4, 6] }],
-  masterji: [{ at: [-4.5, 1.2], look: [-4.5, 6], clip: 'talk', dur: [8, 12], tool: 'stick' }, { at: [-9, -26.2], look: [-9, -20], clip: 'idle', dur: [4, 7], tool: 'stick' }, { at: [-1, -14], look: [0, -10], clip: 'idle', dur: [4, 6], tool: 'stick' }],
+  sarpanch: [{ at: [-1, 4.6], look: [-1, 9], clip: 'sit', dur: [10, 16], zzz: 1 }, { at: [2, 2], look: [0, 6], clip: 'talk', dur: [6, 9] }, { at: [-8, 8], look: [-8, 14], clip: 'fold', dur: [5, 8] }],
+  ramu: [{ at: [F0[0] - 6, F0[1] + 9.2], look: [F0[0] - 6, F0[1]], clip: 'harvest', tool: 'sickle', dur: [6, 9] }, { at: [F0[0] + 6, F0[1] + 9.2], look: [F0[0] + 6, F0[1]], clip: 'plant', tool: 'seeds', dur: [5, 8] }, { at: [LAY.tubewell.x - 3, LAY.tubewell.z + 4], look: [LAY.tubewell.x, LAY.tubewell.z], clip: 'fold', dur: [4, 6] }],
+  shanti: [{ at: [LAY.dairy.x - 4, LAY.dairy.z + 3], look: [LAY.dairy.x - 4, LAY.dairy.z], clip: 'fix', tool: 'bucket', dur: [6, 9] }, { at: [LAY.dairyShop.x, LAY.dairyShop.z + 4.5], look: [LAY.dairyShop.x, LAY.dairyShop.z], clip: 'talk', dur: [5, 7] }, { at: [LAY.dairy.x + 6, LAY.dairy.z + 8], look: [LAY.dairy.x, LAY.dairy.z], clip: 'carry', tool: 'basket', dur: [4, 6] }],
+  mohan: [{ at: [LAY.stall.x, LAY.stall.z + 3.2], look: [LAY.stall.x, LAY.stall.z + 8], clip: 'talk', dur: [7, 11], shout: 1 }, { at: [LAY.kirana.x, LAY.kirana.z + 4.5], look: [LAY.kirana.x, LAY.kirana.z + 9], clip: 'phone', dur: [4, 6] }],
+  masterji: [{ at: [LAY.school.x, LAY.school.z - 6], look: [LAY.school.x, LAY.school.z - 12], clip: 'talk', dur: [8, 12] }, { at: [3, -6], look: [0, 0], clip: 'fold', dur: [5, 7] }],
 };
 function makeVillagers() {
-  for (const [id, N] of Object.entries(NPCS)) { const sp = SPOTS[id][0], v = new Mover(C.villager(C.CAST[id]), sp.at[0], sp.at[1], 2.6); v.id = id; v.N = N; v.spot = sp; v.t = rnd(1, 5); v.run = false; v.a.play('idle'); hold(v, sp.tool || null); npcs.push(v); }
-  // more village life: Kamla with her pot, Dadi on the charpai, the kids at the cricket ground, Shanti's cows
-  const kam = new Mover(C.villager(C.CAST.kamla), -4.5, 15.5, 2.4); kam.name = '👩 Kamla Bua'; kam.talk = 1; kam.kind = 'kamla'; kam.lines = ['Paani bharna hai… phir se! 😅', 'Khaana khaya, beta? 🍛', 'This village is getting so pretty! 🌸']; extras.push(kam);
-  const dadi = new Mover(C.villager(C.CAST.dadi), -37, 11.6, 1.5); dadi.ry = 0.3; dadi.name = '👵 Dadi Maa'; dadi.talk = 1; dadi.kind = 'dadi'; dadi.lines = ['Aao beta, laddoo khao! 🍬', 'Your grandfather was a naughty boy 😂', 'Hehehe! 😂', 'Sab theek hai? 💛']; extras.push(dadi);
-  const c = LAY.cricket, kids = [['pappu', c.bat[0] - 0.2, c.z, 'bat'], ['golu', c.bowl[0], c.z, 'bowl'], ['munni', c.x + 1, c.z + 4.2, 'field'], ['chotu', c.bat[0] - 2.4, c.z, 'keep']];
-  for (const [k, x, z, role] of kids) { const m = new Mover(C.villager(C.CAST[k]), x, z, 4); m.name = { pappu: '👦 Pappu', golu: '👦 Golu', munni: '👧 Munni', chotu: '👦 Chotu' }[k]; m.kid = role; m.talk = 1; m.home = [x, z]; m.lines = ['Bhaiya, ek over khelo na! 🏏', 'I am the next Virat Kohli! 😎', 'Golu always gets out first! 😂', 'Moti ne ball le li! 🐕']; if (role === 'bat') hold(m, 'bat'); extras.push(m); }
-  for (let i = 0; i < 2; i++) { const cw = new Mover(C.cow(i === 1), 37 + i * 4.5, 14.8, 1.2); cw.ry = rnd(-1, 1); cw.cow = 1; extras.push(cw); colliders.push({ x: cw.x, z: cw.z, r: 0.9 }); }
+  for (const [id, N] of Object.entries(NPCS)) { const sp = SPOTS[id][0], v = new Walker(H.villager(LOOK[id]), sp.at[0], sp.at[1], 3); v.id = id; v.N = N; v.spot = sp; v.t = rnd(1, 5); v.a.play('idle'); hold(v, sp.tool || null); npcs.push(v); }
+  const mk = (look, x, z, name, lines, kind) => { const v = new Walker(H.villager(look), x, z, 2.6); v.name = name; v.talk = 1; v.lines = lines; v.kind = kind; extras.push(v); return v; };
+  mk({ fem: 1, wear: 'saree', top: 0xe84a2a, cloth: 0xa82a6a, border: 0xffd23f, hair: 'buns', skin: 0.3 }, LAY.well.x, LAY.well.z + 3, '👩 Kamla Bua', ['Paani bharna hai… phir se! 😅', 'Khaana khaya, beta? 🍛', 'Gaon kitna sundar ho gaya! 🌸'], 'kamla');
+  mk({ fem: 1, wear: 'saree', top: 0xf4f0e6, cloth: 0xf4f0e6, border: 0x2a5ab0, hair: 'buns', hairCol: 0xe0e0e0, glasses: 1, skin: 0.35 }, LAY.house.x + 8, LAY.house.z + 8, '👵 Dadi Maa', ['Aao beta, laddoo khao! 🍬', 'Tumhare dada bade natkhat the 😂', 'Hehehe! 😂'], 'dadi');
+  const c = LAY.cricket; [['👦 Pappu', 0xff6a2a, c.bat[0] - 0.2, c.z, 'bat'], ['👦 Golu', 0x4ad88a, c.bowl[0], c.z, 'bowl'], ['👧 Munni', 0xff4a9a, c.x + 1, c.z + 4, 'field'], ['👦 Chotu', 0xffd23f, c.bat[0] - 2.4, c.z, 'keep']].forEach(([n, col, x, z, role], i) => { const k = mk(i === 2 ? { fem: 1, kid: 1, wear: 'kurta', top: col, bottom: 0xf8f0e8, hair: 'long' } : { kid: 1, wear: 'kurta', top: col, bottom: 0x3a4a7a, hair: i ? 'buzzed' : 'parted' }, x, z, n, ['Bhaiya, ek over khelo na! 🏏', 'Main agla Virat Kohli banunga! 😎', 'Golu hamesha pehle out hota hai! 😂'], 'kid'); k.kid = role; k.home = [x, z]; if (role === 'bat') hold(k, 'bat'); });
+  // villagers walking the lanes
+  const lane = ROADS.filter(r => !r.pakka).flatMap(r => r.pts).filter(([x, z]) => Math.abs(x) < 80 && z > -40 && z < 62);
+  for (let i = 0; i < 6; i++) { const [x, z] = pick(lane), fem = i % 2 === 1; const w = mk(fem ? { fem: 1, wear: 'saree', top: pick([0xffc21a, 0xe84a2a, 0x2a8ad8]), cloth: pick([0xd82a6a, 0x2a9a5a, 0x8a3ad8, 0xff8a1a]), hair: 'buns', skin: rnd(0.2, 0.6) } : { wear: pick(['kurta', 'dhoti']), top: pick([0xf4f0e6, 0x8ab0d8, 0xd8a8a8, 0xa8c8a8]), cloth: 0xf0ece0, bottom: pick([0xf4f0e6, 0x3a3a4a]), hat: pick(['gamcha', 'pagdi', null, 'topi']), hatCol: pick([0xe8302a, 0xffffff, 0xff8a1a]), hair: 'buzzed', beard: Math.random() < 0.4 ? 1 : 0, skin: rnd(0.1, 0.5) }, x, z, fem ? pick(['👩 Radha', '👩 Geeta', '👩 Sunita']) : pick(['👨 Bholu', '👨 Raju', '👨 Kishan']), fem ? ['Bazaar ja rahi hoon 🛍️', 'Aaj garmi bahut hai! ☀️', 'Namaste ji 🙏'] : ['Ram Ram! 🙏', 'Fasal achhi hai is baar 🌾', 'Chai ho jaaye? ☕'], 'walker'); w.lane = lane; if (!fem && Math.random() < 0.5) hold(w, 'stick'); }
+  // Shanti's tethered cows and buffaloes near houses
+  for (const [x, z, ry] of decorCows.slice(0, 8)) { if (!walkable(x, z)) continue; const b = new Walker(A.animal(Math.random() < 0.4 ? 'cow' : 'cow', Math.random() < 0.35 ? 0x3a3a3a : undefined), x, z, 1); b.ry = ry + PI / 2; b.decor = 1; extras.push(b); colliders.push({ x, z, r: 0.9 }); }
 }
 function npcActs(v) {
-  const Qc = L.quest(S), order = S.orders.find(o => o.npc === v.id), out = [], near = () => [v.x + Math.sin(v.ry) * 1.6, v.z + Math.cos(v.ry) * 1.6];
-  out.push({ ico: '💬', label: 'TALK', hint: 'talk', fn: () => doJob({ at: near(), look: [v.x, v.z], dur: 0.1, done: () => talk(v) }) });
-  if (order) out.push({ ico: ITEMS[order.item].ico, label: `GIVE ${order.n}`, hint: 'give', dis: L.count(S, order.item) < order.n, fn: () => doJob({ at: near(), look: [v.x, v.z], dur: 0.1, done: () => giveOrder(v, order) }) });
-  if (v.spot && v.spot.zzz && v.a.clip === 'sleep') out.push({ ico: '📢', label: 'WAKE UP', fn: () => doJob({ at: [v.x + 1.4, v.z + 1.4], look: [v.x, v.z], clip: 'wave', dur: 0.8, done: () => { v.a.setFace('wow', 1.4); v.react = 0; v.wake = 1.2; v.spot = SPOTS[v.id][1]; v.t = 5; say(v, 'Haan?! Kaun?! Main jaag raha tha! 😳', 2.6); sfx('gateBad'); setTimeout(() => { v.laugh = 2; v.a.setFace('laugh', 2); say(me, 'Hahaha! 😂', 1.5); me.laughT = 1.5; me.a.setFace('laugh', 1.5); }, 1300); after(L.found(S, 'wake', { coins: 5 }, 2)); } }) });
+  const order = S.orders.find(o => o.npc === v.id), out = [], spot = () => [v.x + Math.sin(v.ry) * 1.6, v.z + Math.cos(v.ry) * 1.6];
+  out.push({ ico: '💬', label: 'TALK', hint: 'talk', fn: () => doJob({ at: spot(), look: [v.x, v.z], dur: 0.1, done: () => talk(v) }) });
+  if (order) out.push({ ico: ITEMS[order.item].ico, label: `GIVE ${order.n}`, hint: 'give', dis: L.count(S, order.item) < order.n, fn: () => doJob({ at: spot(), look: [v.x, v.z], dur: 0.1, done: () => giveOrder(v, order) }) });
+  if (v.spot && v.spot.zzz) out.push({ ico: '📢', label: 'WAKE UP', fn: () => doJob({ at: spot(), look: [v.x, v.z], clip: 'throw', once: true, dur: 1, done: () => { v.wake = 1.6; v.spot = SPOTS[v.id][1]; v.t = 5; say(v, 'Haan?! Kaun?! Main jaag raha tha! 😳', 2.6); sfx('gateBad'); setTimeout(() => { say(me, 'Hahaha! 😂', 1.5); }, 1300); after(L.found(S, 'wake', { coins: 5 }, 2)); } }) });
   return out;
 }
 const talkSeen = {};
 function updateVillagers(dt) {
   for (const v of npcs) {
-    v.t -= dt; const near = Math.hypot(v.x - me.x, v.z - me.z) < 40;
+    v.t -= dt; const nearMe = Math.hypot(v.x - me.x, v.z - me.z) < 45;
     if (v.talking) { v.face(me.x, me.z, dt, 8); v.a.play('talk'); }
-    else if (v.wake > 0) { v.wake -= dt; v.a.play('wow'); }
-    else if (v.laugh > 0) { v.laugh -= dt; v.a.play('laugh'); }
-    else if (v.react > 0) { v.react -= dt; v.a.play('cheer'); v.face(me.x, me.z, dt, 6); }
-    else if (v.blocked > 0) { v.blocked -= dt; v.a.play('angry'); v.a.setFace('angry', 0.2); }
+    else if (v.wake > 0) { v.wake -= dt; v.a.play('no'); }
+    else if (v.react > 0) { v.react -= dt; v.a.play('yes'); v.face(me.x, me.z, dt, 6); }
+    else if (v.blocked > 0) { v.blocked -= dt; v.a.play('no'); }
     else if (v.path.length) v.a.play('walk');
-    else if (v.t <= 0) { const sp = pick(SPOTS[v.id]); v.spot = sp; hold(v, null); v.t = 99; v.go(sp.at[0], sp.at[1], () => { v.t = rnd(...sp.dur); hold(v, sp.tool || null); }, false); }
-    else { const sp = v.spot; if (sp) { if (v.lookAtMe > 0) { v.lookAtMe -= dt; v.face(me.x, me.z, dt, 8); v.a.play(sp.clip === 'sleep' ? 'sleep' : 'wave'); } else { v.face(sp.look[0], sp.look[1], dt, 5); v.a.play(sp.clip); } if (sp.clip === 'sleep') v.a.setFace('sleep', 0.3); if (sp.zzz && Math.random() < dt * 0.5) say(v, 'Zzz… 💤', 1.4, 1); if (sp.shout && Math.random() < dt * 0.12) say(v, pick(['Taaza sabzi! 🥕', 'Aam le lo, aam! 🥭', 'Sasta, sundar, tikau! 😄'])); } }
-    if (!v.talking && Math.random() < dt * 0.02 && near && !says.some(s => s.m === v) && !(v.spot && v.spot.zzz)) say(v, pick(LINES[v.id]), 3);
-    v.update(dt); if (near) v.a.update(dt);
-    // their marker: ❗ a mission for you, 📦 an order
+    else if (v.t <= 0) { const sp = pick(SPOTS[v.id]); v.spot = sp; hold(v, null); v.t = 99; v.go(sp.at[0], sp.at[1], () => { v.t = rnd(...sp.dur); hold(v, sp.tool || null); }); }
+    else { const sp = v.spot; if (sp) { if (v.lookAtMe > 0) { v.lookAtMe -= dt; v.face(me.x, me.z, dt, 8); v.a.play(sp.clip === 'sit' ? 'sittalk' : 'talk'); } else { v.face(sp.look[0], sp.look[1], dt, 5); v.a.play(sp.clip); } if (sp.zzz && Math.random() < dt * 0.4) { say(v, 'Zzz… 💤', 1.4, 1); if (nearMe && Math.random() < 0.3) sfx('snore'); } if (sp.shout && Math.random() < dt * 0.12) say(v, pick(['Taaza sabzi! 🥕', 'Aam le lo, aam! 🥭', 'Sasta, sundar, tikau! 😄'])); } }
+    if (!v.talking && Math.random() < dt * 0.02 && nearMe && !says.some(s => s.m === v) && !(v.spot && v.spot.zzz)) say(v, pick(LINES[v.id]), 3);
+    v.update(dt); if (nearMe) v.a.update(dt);
     const Qc = L.quest(S), m = Qc && Qc.giver === v.id && !talkSeen[Qc.id] && Qc.target !== null ? '❗' : S.orders.some(o => o.npc === v.id) ? '📦' : '';
     if (m && !says.some(s => s.m === v) && Math.random() < dt * 0.7) say(v, m, 1.6, 1);
   }
   for (const v of extras) {
-    if (v.cow) { v.a.play(Math.sin(G.t * 0.3 + v.x) > 0.3 ? 'eat' : 'idle'); if (Math.random() < dt * 0.015) { sfx('moo'); v.a.play('moo'); } v.update(dt); v.a.update(dt); continue; }
-    const near = Math.hypot(v.x - me.x, v.z - me.z) < 40;
+    const nearMe = Math.hypot(v.x - me.x, v.z - me.z) < 45;
+    if (v.decor) { if (nearMe) { v.a.play(Math.sin(G.t * 0.3 + v.x) > 0.2 ? 'eat' : 'idle'); v.a.update(dt); } v.update(dt); if (nearMe && Math.random() < dt * 0.01) sfx('moo'); continue; }
     if (v.chat > 0) { v.chat -= dt; v.face(me.x, me.z, dt, 8); v.a.play('talk'); }
-    else if (v.kind === 'kamla') { if (!v.path.length && (v.t = (v.t || 3) - dt) <= 0) { const stops = [[-4.5, 15.5], [-38, 9.5], [11, -7.5], [-2.5, 23], [16, 4.6]]; v.i = ((v.i || 0) + 1) % stops.length; v.go(...stops[v.i], null, false); v.t = rnd(3, 6); } hold(v, 'pot'); v.a.play(v.path.length ? 'carry' : 'idle'); }
-    else if (v.kind === 'dadi') { v.ry = 0.3; const l = Math.sin(G.t * 0.25) > 0.75; v.a.play(l ? 'laugh' : 'sit'); if (l) v.a.setFace('laugh', 0.3); }
-    else if (v.kid) kidLife(v, dt);
-    if (near && Math.random() < dt * 0.015 && v.lines && !says.some(s => s.m === v)) say(v, pick(v.lines), 2.6);
-    v.update(dt); if (near) v.a.update(dt);
+    else if (v.kind === 'kamla') { if (!v.path.length && (v.t = (v.t || 3) - dt) <= 0) { const stops = [[LAY.well.x, LAY.well.z + 3], [LAY.house.x + 10, LAY.house.z + 8], [-30, 34], [10, 34], [LAY.stall.x - 3, LAY.stall.z + 4]]; v.i = ((v.i || 0) + 1) % stops.length; v.go(...stops[v.i]); v.t = rnd(3, 6); } hold(v, 'pot'); v.a.play(v.path.length ? 'carry' : 'idle'); }
+    else if (v.kind === 'dadi') { v.a.play(Math.sin(G.t * 0.25) > 0.75 ? 'sittalk' : 'sit'); }
+    else if (v.kind === 'walker') { if (!v.path.length && (v.t = (v.t || 2) - dt) <= 0) { const [x, z] = pick(v.lane); v.go(x + rnd(-1, 1), z + rnd(-1, 1)); v.t = rnd(4, 10); } v.a.play(v.path.length ? 'walk' : (v.toolK === 'stick' ? 'fold' : 'idle')); }
+    else if (v.kind === 'kid') kidLife(v, dt);
+    if (nearMe && Math.random() < dt * 0.012 && v.lines && !says.some(s => s.m === v)) say(v, pick(v.lines), 2.6);
+    v.update(dt); if (nearMe) v.a.update(dt);
   }
 }
-// the kids play cricket on their own (and cheer, and run about)
 function kidLife(v, dt) {
-  if (G.mini && G.mini.cricket) return;
-  const c = LAY.cricket;
-  if (v.kid === 'bowl') { v.ry = -PI / 2; v.a.play(Math.floor(G.t / 1.6) % 2 ? 'bowl' : 'idle'); }
-  else if (v.kid === 'bat') { v.ry = PI / 2; v.a.swing = Math.max(0, Math.sin((G.t % 1.6) / 1.6 * PI * 2 - 1.2)); v.a.play('bat'); }
-  else if (v.kid === 'keep') { v.ry = PI / 2; v.a.play('pet'); }
-  else { if (!v.path.length && (v.t = (v.t || 2) - dt) <= 0) { v.t = rnd(2, 4); v.go(c.x + rnd(-6, 6), c.z + rnd(-4, 4), () => { v.a.play(pick(['cheer', 'idle', 'wave'])); }, true); } if (v.path.length) v.a.play('run'); }
-  if (Math.random() < dt * 0.03 && Math.hypot(me.x - c.x, me.z - c.z) < 22) sfx('kids');
+  if (G.mini && G.mini.cricket) return; const c = LAY.cricket;
+  if (v.kid === 'bowl') { v.ry = -PI / 2; v.a.play(Math.floor(G.t / 2.2) % 2 ? 'throw' : 'idle'); }
+  else if (v.kid === 'bat') { v.ry = PI / 2; v.a.play(Math.floor(G.t / 2.2) % 2 ? 'swing' : 'idle'); }
+  else if (v.kid === 'keep') { v.ry = PI / 2; v.a.play('crouch'); }
+  else { if (!v.path.length && (v.t = (v.t || 2) - dt) <= 0) { v.t = rnd(2, 4); v.go(c.x + rnd(-6, 6), c.z + rnd(-4, 4), null, true); } v.a.play(v.path.length ? 'jog' : 'dance'); }
+  if (Math.random() < dt * 0.03 && Math.hypot(me.x - c.x, me.z - c.z) < 25) sfx('kids');
 }
-function chat(v) { doJob({ at: [v.x + Math.sin(v.ry) * 1.5, v.z + Math.cos(v.ry) * 1.5], look: [v.x, v.z], dur: 0.2, done: () => { v.chat = 2.6; say(v, pick(v.lines), 2.6); sfx('talk', 0, { w: pick(['arre', 'haan ji', 'beta']), f0: v.kid ? 300 : 230, fk: 1.1 }); } }); }
+function chat(v) { doJob({ at: [v.x + Math.sin(v.ry) * 1.5, v.z + Math.cos(v.ry) * 1.5], look: [v.x, v.z], dur: 0.2, done: () => { v.chat = 2.6; say(v, pick(v.lines), 2.6); sfx('talk', 0, { w: pick(['arre', 'haan ji', 'beta']), f0: v.a.spec.kid ? 300 : v.a.spec.fem ? 240 : 140, fk: 1.05 }); } }); }
 function talk(v) {
   v.talking = true; const Qc = L.quest(S), mine = Qc && Qc.giver === v.id, order = S.orders.find(o => o.npc === v.id);
   sfx('talk', 0, { w: pick(['namaste', 'haan ji', 'arre', 'beta']), f0: { sarpanch: 115, ramu: 135, shanti: 255, mohan: 160, masterji: 145 }[v.id], fk: v.id === 'shanti' ? 1.12 : 0.95 });
-  let body = '';
-  if (mine) { talkSeen[Qc.id] = 1; body = `<p>${Qc.text}</p><p class="tip">👉 ${Qc.hint}</p>`; }
-  else if (order) { const n = L.count(S, order.item); body = `<p>${order.text}</p><div class="card"><div class="ico">${ITEMS[order.item].ico}</div><div class="txt"><b>${order.n} × ${ITEMS[order.item].name}</b><span class="cost">You have ${n} · Reward 🪙${order.reward}</span></div><button class="btn small green" id="giveB" ${n < order.n ? 'disabled' : ''}>GIVE</button></div>`; }
-  else body = `<p>${pick(LINES[v.id])}</p>`;
+  let body = ''; if (mine) { talkSeen[Qc.id] = 1; body = `<p>${Qc.text}</p><p class="tip">👉 ${Qc.hint}</p>`; } else if (order) { const n = L.count(S, order.item); body = `<p>${order.text}</p><div class="card"><div class="ico">${ITEMS[order.item].ico}</div><div class="txt"><b>${order.n} × ${ITEMS[order.item].name}</b><span class="cost">You have ${n} · Reward 🪙${order.reward}</span></div><button class="btn small green" id="giveB" ${n < order.n ? 'disabled' : ''}>GIVE</button></div>`; } else body = `<p>${pick(LINES[v.id])}</p>`;
   openModal(`<div class="talk"><div class="face">${v.N.ico}</div><div><b>${v.N.name}</b> <span class="tip">${v.N.role}</span>${body}</div></div><div class="row"><button class="btn" id="cB">OK</button></div>`);
-  const end = () => { closeModal(); v.talking = false; questCard(); };
-  if ($('giveB')) $('giveB').onclick = () => { end(); giveOrder(v, order); };
-  $('cB').onclick = () => { sfx('pop'); end(); };
+  const end = () => { closeModal(); v.talking = false; questCard(); }; if ($('giveB')) $('giveB').onclick = () => { end(); giveOrder(v, order); }; $('cB').onclick = () => { sfx('pop'); end(); };
 }
-function giveOrder(v, order) { const r = after(L.fulfil(S, order.uid, now())); if (r.ok) { sfx('coins'); sfx('talk', 0.2, { w: 'dhanyavaad', f0: 200, fk: 1 }); say(v, pick(['Dhanyavaad beta! 🙏', 'Bahut badhiya! 😄', 'Jeete raho! 🙌']), 2.4); v.react = 2; rewardFly({ coins: r.reward }, v.x, v.z); } }
+function giveOrder(v, order) { const r = after(L.fulfil(S, order.uid, now())); if (r.ok) { sfx('coins'); say(v, pick(['Dhanyavaad beta! 🙏', 'Bahut badhiya! 😄', 'Jeete raho! 🙌']), 2.4); v.react = 2; rewardFly({ coins: r.reward }, v.x, v.z); } }
 
-// ---------------- animals in your pen ----------------
+// ---------------- your animals: cattle in the dairy shed, hens at the poultry farm ----------------
 function syncAnimals() {
-  const keep = new Set();
-  S.animals.forEach((a, i) => { keep.add(a.uid); if (herd.has(a.uid)) return; const cr = a.kind === 'chicken' ? C.chicken(pick([0xf4f0e8, 0xc8783a, 0x8a5a3a])) : C.cow(a.kind === 'buffalo'); const { x, z } = LAY.pen; const h = new Mover(cr, x + (i % 3 - 1) * 3.5, z + (Math.floor(i / 3) - 0.5) * 3, a.kind === 'chicken' ? 1.6 : 0.9); h.ad = a; h.t = rnd(1, 4); herd.set(a.uid, h); });
+  const keep = new Set(); let ci = 0, hi = 0;
+  S.animals.forEach(a => { keep.add(a.uid); const chick = a.kind === 'chicken'; const idx = chick ? hi++ : ci++; if (herd.has(a.uid)) return; const P2 = chick ? LAY.poultry : LAY.dairy; const x = P2.x - P2.w / 2 + 2 + (idx % 6) * (P2.w - 4) / 5, z = P2.z + (chick ? rnd(-2, 2) : -1 + Math.floor(idx / 6) * 3); const h = new Walker(chick ? C.chicken(pick([0xf4f0e8, 0xc8783a, 0x8a5a3a])) : A.animal('cow', a.kind === 'buffalo' ? 0x3a3a3a : undefined), x, z, chick ? 1.4 : 0.7); if (chick) h.a.obj.scale.setScalar(1.1); h.ry = chick ? rnd(0, 6) : PI; h.ad = a; h.home = [x, z]; h.t = rnd(1, 4); herd.set(a.uid, h); });
   for (const [uid, h] of herd) if (!keep.has(uid)) { scene.remove(h.a.obj); herd.delete(uid); }
 }
 function updateAnimals(dt) {
-  const t = now(), { x, z, w, d } = LAY.pen;
+  const t = now();
   for (const h of herd.values()) {
-    const a = S.animals.find(q => q.uid === h.ad.uid); if (!a) continue; h.ad = a;
-    h.eat = Math.max(0, (h.eat || 0) - dt); h.t -= dt;
-    if (h.t <= 0 && h.eat <= 0) { h.t = rnd(3, 7); h.path = [[x + rnd(-w / 2 + 1.2, w / 2 - 1.2), z + rnd(-d / 2 + 1, d / 2 - 1)]]; }
+    const a = S.animals.find(q => q.uid === h.ad.uid); if (!a) continue; h.ad = a; const chick = a.kind === 'chicken'; h.eat = Math.max(0, (h.eat || 0) - dt); h.t -= dt;
+    if (chick && h.t <= 0) { h.t = rnd(2, 5); h.path = [[h.home[0] + rnd(-1.5, 1.5), h.home[1] + rnd(-1.5, 1.5)]]; }
     if (h.path.length) { const [tx, tz] = h.path[0], dx = tx - h.x, dz = tz - h.z, dd = Math.hypot(dx, dz); if (dd < 0.2) h.path = []; else { h.x += dx / dd * h.speed * dt; h.z += dz / dd * h.speed * dt; h.ry = dampA(h.ry, Math.atan2(dx, dz), 5, dt); } }
-    h.moving = h.path.length > 0; h.a.obj.position.set(h.x, 0, h.z); h.a.obj.rotation.y = h.ry;
-    const st = L.animalState(a, t);
-    if (h.eat <= 0) h.a.play(h.moving ? 'walk' : st === 'hungry' ? (Math.sin(G.t + a.uid) > 0.6 ? (a.kind === 'chicken' ? 'flap' : 'moo') : 'idle') : 'eat');
-    h.a.update(dt);
-    const ic = st === 'hungry' ? '🌾' : st === 'ready' ? ITEMS[ANIMALS[a.kind].product].ico : '';
-    if (ic && Math.random() < dt * 0.3 && !says.some(s => s.m === h)) say(h, ic, 1.6, 1);
+    h.moving = h.path.length > 0; h.a.obj.position.set(h.x, 0, h.z); h.a.obj.rotation.y = h.ry; const st = L.animalState(a, t);
+    if (h.eat <= 0) h.a.play(h.moving ? (chick ? 'run' : 'walk') : st === 'hungry' ? (chick ? 'flap' : 'headlow') : st === 'ready' ? 'idle2' : 'eat');
+    if (Math.hypot(h.x - me.x, h.z - me.z) < 45) h.a.update(dt);
+    const ic = st === 'hungry' ? '🌾' : st === 'ready' ? ITEMS[ANIMALS[a.kind].product].ico : ''; if (ic && Math.random() < dt * 0.3 && !says.some(s => s.m === h)) { h.h = chick ? 1 : 2; say(h, ic, 1.6, 1); }
   }
 }
 
 // ---------------- funny village events ----------------
-// every minute or so something happens: a goat raids your field, a monkey steals Mohan's bananas, a cow sits on the
-// road and will not move, a wedding baraat dances through, a chicken escapes. Tap to deal with it, get a reward.
-const EVENTS = ['goat', 'monkey', 'cow', 'baraat', 'chicken'];
+const EVENTS = ['cow', 'donkey', 'baraat', 'chicken'];
 function startEvent(kind) {
-  if (kind === 'goat') {
-    const g = new Mover(C.goat(), -45, rnd(-20, -6), 3.2); const plot = LAY.plots[Math.floor(Math.random() * 6)];
-    const E2 = G.ev = { kind, g, phase: 'in', t: 0, target: () => ({ k: 'ev', x: g.x, z: g.z, h: 1.5, r: 1.2, mov: g, title: () => '🐐 Naughty Goat!', acts: () => [{ ico: '👋', label: 'SHOO!', hint: 'event', fn: () => chase(E2) }] }) };
-    g.go(plot[0] + rnd(-2, 2), plot[1] + rnd(-2, 2), () => { E2.phase = 'eat'; g.a.play('eat'); }); g.a.play('run'); say(g, 'Meeeh! 🌾😋', 2); setTimeout(() => { const r = npcs.find(v => v.id === 'ramu'); if (r) { say(r, 'Arre! Bakri meri fasal kha rahi hai! 😱', 3); r.blocked = 3; } }, 1500); music('chaos');
-  }
-  if (kind === 'monkey') {
-    const m = new Mover(C.monkey(), LAY.stall.x, LAY.stall.z + 0.2, 5.5); m.y = 1.1;
-    const E2 = G.ev = { kind, g: m, phase: 'grab', t: 0, target: () => ({ k: 'ev', x: m.x, z: m.z, h: 1.6, r: 1.2, mov: m, title: () => '🐒 Banana Thief!', acts: () => [{ ico: '🏃', label: 'CATCH!', hint: 'event', fn: () => chase(E2) }] }) };
-    m.a.play('jump'); const mo = npcs.find(v => v.id === 'mohan'); if (mo) { say(mo, 'Bandar! Mera kela! 🍌😡', 3); mo.blocked = 3; }
-    const ban = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.05, 6, 10, PI), new THREE.MeshLambertMaterial({ color: 0xffd23f })); ban.position.set(0, 0.62, 0.22); m.a.obj.add(ban);
-    setTimeout(() => { m.y = 0; m.go(LAY.banyan.x - 3, LAY.banyan.z - 3.5, () => { m.a.play('jump'); E2.phase = 'tease'; }); }, 900); music('chaos');
-  }
-  if (kind === 'cow') {
-    const c = new Mover(C.cow(false), 0, 31, 1.4); const E2 = G.ev = { kind, g: c, phase: 'in', t: 0, target: () => ({ k: 'ev', x: c.x, z: c.z, h: 2.3, r: 1.6, mov: c, title: () => '🐄 A cow is blocking the road!', acts: () => [{ ico: '💪', label: 'PUSH', hint: 'event', fn: () => pushCow(E2) }, { ico: '🌾', label: 'FODDER', dis: L.count(S, 'fodder') < 1, fn: () => feedCow(E2) }] }) };
-    c.go(0, 11, () => { E2.phase = 'sit'; c.a.play('sit'); say(c, 'Mooo… 😌', 2); }, true);
-    setTimeout(() => { const k = extras.find(v => v.kind === 'kamla'); if (k) say(k, 'Arre, Gauri ne phir sadak rok di! 🐄🙄', 3); }, 5000);
-  }
-  if (kind === 'baraat') {
-    const crowd = [['groom', 0], ['dhol', -1.4], ['kamla', 1.4], ['pappu', -1.1], ['munni', 1.1]].map(([k, dx], i) => { const m = new Mover(C.villager(C.CAST[k]), dx, 35 + i * 1.6, 1.3); if (k === 'dhol') hold(m, 'pot'); m.a.play('dance'); return m; });
-    const E2 = G.ev = { kind, crowd, g: crowd[0], phase: 'walk', t: 0, target: () => ({ k: 'ev', x: crowd[0].x, z: crowd[0].z, h: 2.8, r: 3, mov: crowd[0], title: () => '🎉 Wedding Baraat!', acts: () => [{ ico: '💃', label: 'DANCE!', hint: 'event', fn: () => joinDance(E2) }] }) };
-    crowd.forEach((m, i) => m.go(m.x, 8 + i * 1.6, null, false)); music('parade'); say(crowd[1], 'Dhol baaje! 🥁🎶', 3); setTimeout(() => say(crowd[0], 'Aao, naacho humare saath! 💃', 3), 2500);
-  }
-  if (kind === 'chicken') {
-    const ch = new Mover(C.chicken(0xf4f0e8), LAY.pen.gate[0], LAY.pen.gate[1] - 1, 4.4); ch.a.obj.scale.setScalar(1.4);
-    const E2 = G.ev = { kind, g: ch, phase: 'run', t: 0, target: () => ({ k: 'ev', x: ch.x, z: ch.z, h: 1.1, r: 1.3, mov: ch, title: () => '🐔 Runaway Chicken!', acts: () => [{ ico: '🙌', label: 'CATCH!', hint: 'chicken', fn: () => { E2.chasing = true; say(me, 'Ruk ja, murgi! 🏃', 1.4); } }] }) };
-    sfx('squawk'); say(ch, 'Bawk bawk! 🐔💨', 2); const sh = npcs.find(v => v.id === 'shanti'); if (sh) say(sh, 'Meri murgi bhaag gayi! Pakdo! 😱', 3); music('duck');
-  }
+  if (kind === 'cow') { const F = pick(FIELDS), c = new Walker(A.animal('cow'), F.x - F.w / 2 - 12, F.z, 2.6); const E2 = G.ev = { kind, g: c, phase: 'in', t: 0, target: () => ({ k: 'ev', x: c.x, z: c.z, h: 2, r: 1.4, mov: c, title: () => '🐄 A stray cow is eating the crops!', acts: () => [{ ico: '👋', label: 'SHOO!', hint: 'event', fn: () => chase(E2) }] }) }; c.go(F.x + rnd(-6, 6), F.z + rnd(-3, 3), () => { E2.phase = 'eat'; c.a.play('eat'); }, true); setTimeout(() => { const r = npcs.find(v => v.id === 'ramu'); if (r) { say(r, 'Arre! Gaay khet mein ghus gayi! 😱', 3); r.blocked = 3; } }, 1500); music('chaos'); }
+  if (kind === 'donkey') { const c = new Walker(A.animal('donkey'), 0, 60, 1.4); const E2 = G.ev = { kind, g: c, phase: 'in', t: 0, target: () => ({ k: 'ev', x: c.x, z: c.z, h: 1.8, r: 1.4, mov: c, title: () => '🫏 A stubborn donkey is blocking the lane!', acts: () => [{ ico: '💪', label: 'PUSH', hint: 'event', fn: () => pushDonkey(E2) }, { ico: '🌾', label: 'FODDER', dis: L.count(S, 'fodder') < 1, fn: () => feedDonkey(E2) }] }) }; c.go(0, 20, () => { E2.phase = 'sit'; c.a.play('headlow'); say(c, 'Hee-haw! 😌', 2); }); setTimeout(() => { const k = extras.find(v => v.kind === 'kamla'); if (k) say(k, 'Arre, yeh gadha phir raasta rok ke baitha hai! 🙄', 3); }, 5000); }
+  if (kind === 'baraat') { const horse = new Walker(A.animal('horse', 0xf4f0e8), 0, 64, 1.3); const crowd = [horse, ...[{ wear: 'kurta', top: 0xfff0c8, bottom: 0xfff0c8, hat: 'pagdi', hatCol: 0xd8302a }, { wear: 'dhoti', top: 0xffd23f, cloth: 0xf0ece0, hat: 'pagdi', hatCol: 0xe8302a, beard: 1 }, { fem: 1, wear: 'saree', top: 0xffc21a, cloth: 0xd82a6a, hair: 'buns' }, { kid: 1, wear: 'kurta', top: 0xff6a2a, bottom: 0xf4f0e6 }, { fem: 1, wear: 'saree', top: 0x2a8ad8, cloth: 0xffa21a, hair: 'buns' }].map((lk, i) => { const m = new Walker(H.villager(lk), (i % 2 ? -1 : 1) * 1.6, 66 + i * 1.5, 1.3); if (i === 1) hold(m, 'pot'); return m; })];
+    const E2 = G.ev = { kind, crowd, g: crowd[1], phase: 'walk', t: 0, target: () => ({ k: 'ev', x: crowd[1].x, z: crowd[1].z, h: 2.6, r: 3, mov: crowd[1], title: () => '🎉 Wedding Baraat!', acts: () => [{ ico: '💃', label: 'DANCE!', hint: 'event', fn: () => joinDance(E2) }] }) };
+    crowd.forEach((m, i) => m.go(m.x, 18 + i * 1.5)); music('parade'); say(crowd[2], 'Dhol baaje! 🥁🎶', 3); setTimeout(() => say(crowd[1], 'Aao, naacho humare saath! 💃', 3), 2500); }
+  if (kind === 'chicken') { const P2 = LAY.poultry, ch = new Walker(C.chicken(0xf4f0e8), P2.at[0], P2.at[1] + 1, 4.4); ch.a.obj.scale.setScalar(1.5); const E2 = G.ev = { kind, g: ch, phase: 'run', t: 0, target: () => ({ k: 'ev', x: ch.x, z: ch.z, h: 1.1, r: 1.3, mov: ch, title: () => '🐔 Runaway Chicken!', acts: () => [{ ico: '🙌', label: 'CATCH!', hint: 'chicken', fn: () => { E2.chasing = true; say(me, 'Ruk ja, murgi! 🏃', 1.4); } }] }) }; sfx('squawk'); say(ch, 'Bawk bawk! 🐔💨', 2); const sh = npcs.find(v => v.id === 'shanti'); if (sh) say(sh, 'Meri murgi bhaag gayi! Pakdo! 😱', 3); music('duck'); }
 }
-function endEvent(keep) { const e = G.ev; if (!e) return; G.ev = null; G.evT = rnd(55, 95); if (sel && sel.k === 'ev') closeBubble(); const gone = () => { if (e.g) scene.remove(e.g.a.obj); if (e.crowd) e.crowd.forEach(m => scene.remove(m.a.obj)); }; G.leaving.push({ e, t: keep ? 0 : 3, gone }); music(musicBase); }
-function chase(E2) { cancelJobs(); E2.chasing = true; me.go(E2.g.x, E2.g.z); say(me, pick(['Bhaag yahan se! 😤', 'Ruk ja! 🏃', 'Shoo shoo shoo!']), 1.5); }
-function pushCow(E2) { const c = E2.g; doJob({ at: [c.x, c.z + 1.6], look: [c.x, c.z], clip: 'push', dur: 3.2, per: 0.8, ico: '💪', hit: b => { sfx('moo'); say(c, pick(['Mooo! 😑', 'Nahi! 🙅', 'Mooo…?']), 0.8); if (b === 3) say(me, 'Uff! Kitni bhaari hai! 😫', 1.5); }, done: () => { E2.phase = 'go'; c.go(-20, 30, null, true); c.speed = 2; say(c, 'Mooo! 😤 (fine…)', 2); after(L.found(S, 'cow', { coins: 20 }, 8), '+🪙20 Road clear! 🛣️'); rewardFly({ coins: 20 }, c.x, c.z); me.cheer = 1.2; endEvent(); } }); }
-function feedCow(E2) { const c = E2.g; doJob({ at: [c.x + 1.3, c.z + 1.3], look: [c.x, c.z], clip: 'pet', dur: 1.2, ico: '🌾', done: () => { S.inv.fodder = Math.max(0, L.count(S, 'fodder') - 1); E2.phase = 'go'; c.a.play('eat'); say(c, 'Mmm! 😋 Mooo!', 2); setTimeout(() => c.go(-20, 30, null, true), 1500); after(L.found(S, 'cow', { coins: 30 }, 10), '+🪙30 Happy cow! 🐄'); rewardFly({ coins: 30 }, c.x, c.z); endEvent(); } }); }
-function joinDance(E2) { doJob({ at: [E2.crowd[0].x + 2.2, E2.crowd[0].z + 1], look: [E2.crowd[0].x, E2.crowd[0].z], clip: 'dance', dur: 5, ico: '💃', per: 1, hit: b => { confetti(me.x, me.z, 10); if (b === 1) say(me, 'Balle balle! 🕺', 1.6); if (b === 3) say(E2.crowd[0], 'Wah! Kya naach hai! 🤩', 2); }, done: () => { after(L.found(S, 'dance', { coins: 40 }, 15), '+🪙40 Mithai for you! 🍬'); rewardFly({ coins: 40 }, me.x, me.z); E2.phase = 'leave'; E2.crowd.forEach(m => m.go(m.x, -38, null, false)); } }); }
+function endEvent(keep) { const e = G.ev; if (!e) return; G.ev = null; G.evT = rnd(60, 100); if (sel && sel.k === 'ev') closeBubble(); G.leaving.push({ e, t: keep ? 0 : 6, gone: () => { if (e.g) scene.remove(e.g.a.obj); if (e.crowd) e.crowd.forEach(m => scene.remove(m.a.obj)); } }); music(musicBase); }
+function chase(E2) { cancelJobs(); E2.chasing = true; me.go(E2.g.x, E2.g.z, null, true); say(me, pick(['Bhaag yahan se! 😤', 'Ruk ja! 🏃', 'Hat hat hat!']), 1.5); }
+function pushDonkey(E2) { const c = E2.g; doJob({ at: [c.x, c.z + 1.8], look: [c.x, c.z], clip: 'push', dur: 3.2, per: 0.8, ico: '💪', hit: b => { sfx('horn'); say(c, pick(['Hee-haw! 😑', 'Nahi! 🙅', 'Hee…?']), 0.8); if (b === 3) say(me, 'Uff! Kitna ziddi hai! 😫', 1.5); }, done: () => { c.go(-30, 30, null, true); c.speed = 2.2; say(c, 'Hee-haw! 😤', 2); after(L.found(S, 'cow', { coins: 20 }, 8), '+🪙20 Lane clear! 🛣️'); rewardFly({ coins: 20 }, c.x, c.z); endEvent(); } }); }
+function feedDonkey(E2) { const c = E2.g; doJob({ at: [c.x + 1.3, c.z + 1.3], look: [c.x, c.z], clip: 'crouch', dur: 1.4, ico: '🌾', done: () => { S.inv.fodder = Math.max(0, L.count(S, 'fodder') - 1); c.a.play('eat'); say(c, 'Mmm! 😋', 2); setTimeout(() => c.go(-30, 30, null, true), 1500); after(L.found(S, 'cow', { coins: 30 }, 10), '+🪙30 Happy donkey!'); rewardFly({ coins: 30 }, c.x, c.z); endEvent(); } }); }
+function joinDance(E2) { doJob({ at: [E2.crowd[1].x + 2.2, E2.crowd[1].z + 1], look: [E2.crowd[1].x, E2.crowd[1].z], clip: 'dance', dur: 6, ico: '💃', per: 1.2, hit: b => { confetti(me.x, me.z, 10); if (b === 1) say(me, 'Balle balle! 🕺', 1.6); if (b === 3) say(E2.crowd[1], 'Wah! Kya naach hai! 🤩', 2); }, done: () => { after(L.found(S, 'dance', { coins: 40 }, 15), '+🪙40 Mithai for you! 🍬'); rewardFly({ coins: 40 }, me.x, me.z); E2.phase = 'leave'; E2.crowd.forEach(m => m.go(m.x, -40)); } }); }
 function updateEvent(dt) {
-  for (const l of G.leaving) { l.t -= dt; if (l.e.g) { l.e.g.update(dt); l.e.g.a.update(dt); if (l.e.g.moving) l.e.g.a.play('run'); } if (l.e.crowd) for (const m of l.e.crowd) { m.update(dt); m.a.update(dt); } if (l.t <= 0) { l.gone(); l.done = 1; } }
+  for (const l of G.leaving) { l.t -= dt; for (const m of l.e.crowd || [l.e.g]) if (m) { m.update(dt); m.a.update(dt); if (m.moving) m.a.play(m.a.spec ? 'walk' : 'run'); } if (l.t <= 0) { l.gone(); l.done = 1; } }
   G.leaving = G.leaving.filter(l => !l.done);
   if (G.state !== 'play') return;
-  if (!G.ev) { const Qc = L.quest(S); if (Qc && Qc.id === 'f4') G.evT = Math.min(G.evT, 3); if (!G.mini && S.done.includes('q3') && (G.evT -= dt) <= 0) startEvent(Qc && Qc.id === 'f4' ? 'chicken' : pick(EVENTS)); return; }
-  const e = G.ev; e.t += dt;
-  if (e.g && e.kind !== 'baraat') { e.g.update(dt); e.g.a.update(dt); }
-  if (e.kind === 'goat' || e.kind === 'monkey') {
-    const g = e.g, d = Math.hypot(me.x - g.x, me.z - g.z);
-    if (g.moving && e.phase !== 'eat') g.a.play('run');
-    if (e.chasing) { me.a.play('shoo'); if ((e.re = (e.re || 0) - dt) <= 0) { me.go(g.x, g.z); e.re = 0.4; } if (d < 3.2) { e.phase = 'flee'; g.speed = 7; g.y = 0; g.go(-45, g.z < 0 ? -30 : 30); say(g, e.kind === 'goat' ? 'MEEEEEH! 😱' : 'Eee eee! 🙈', 2); sfx('squawk'); e.chasing = false; me.stop(); me.laughT = 1.4; me.a.setFace('laugh', 1.4);
-      const c = e.kind === 'goat' ? 15 : 25; after(L.found(S, e.kind, { coins: c }, 8), e.kind === 'goat' ? '+🪙15 Fields saved! 🌾' : '+🪙25 Bananas back! 🍌'); rewardFly({ coins: c }, g.x, g.z);
-      const who = npcs.find(v => v.id === (e.kind === 'goat' ? 'ramu' : 'mohan')); if (who) { who.react = 2; who.blocked = 0; say(who, 'Shukriya beta! 😂👏', 2.4); } endEvent(); return; } }
-    if (e.kind === 'monkey' && e.phase === 'tease') { if (!g.moving) g.a.play(Math.sin(G.t * 2) > 0 ? 'jump' : 'idle'); if (Math.random() < dt * 0.4) say(g, pick(['Hee hee! 🐒🍌', 'Catch me! 😜', 'Om nom nom 🍌']), 1.6); }
-    if (e.kind === 'goat' && e.phase === 'eat') { g.a.play('eat'); if (Math.random() < dt * 0.3) say(g, pick(['Nom nom 😋', 'Meeh! 🌾', '*chomp chomp*']), 1.4); }
-    if (!e.chasing && e.t > 45) { g.go(-45, 0); endEvent(); }
-  }
-  if (e.kind === 'cow') { if (e.phase === 'sit') e.g.a.play('sit'); else if (e.g.moving) e.g.a.play('walk'); if (e.t > 70) { e.g.go(-20, 30); endEvent(); } }
-  if (e.kind === 'baraat') { for (const m of e.crowd) { m.update(dt); m.a.update(dt); m.a.play('dance'); } if (Math.random() < dt * 0.8) sfx('kids'); if (e.t > 45 && e.phase === 'walk') { e.phase = 'leave'; e.crowd.forEach(m => m.go(m.x, -38, null, false)); } if (e.phase === 'leave' && !e.crowd[0].path.length) endEvent(true); }
-  if (e.kind === 'chicken') {
-    const ch = e.g, dx = ch.x - me.x, dz = ch.z - me.z, d = Math.hypot(dx, dz);
-    if (e.chasing) { if ((e.re = (e.re || 0) - dt) <= 0) { me.go(ch.x, ch.z); e.re = 0.3; } }
-    if ((d < 7 && !ch.path.length) || (e.chasing && d < 7 && (e.fl = (e.fl || 0) - dt) <= 0)) { e.fl = 0.5; let a = Math.atan2(dx, dz) + rnd(-0.9, 0.9); for (let k = 0; k < 8; k++) { const tx = ch.x + Math.sin(a) * 5, tz = ch.z + Math.cos(a) * 5; if (walkable(tx, tz) && Math.abs(tx) < 40 && tz > -34 && tz < 32) { ch.path = [[tx, tz]]; break; } a += 0.8; } if (Math.random() < 0.3) sfx('squawk'); }
-    ch.a.play(ch.moving ? 'run' : 'idle');
-    if (d < 1.2) { puff(_p.set(ch.x, 0.6, ch.z), 18, 0xffffff, { size: 0.35, speed: 3, life: 1, grav: 2 }); sfx('squawk'); vib(40); me.stop(); me.cheer = 1.6; say(me, 'Pakad liya! 🐔🙌', 1.8); after(L.found(S, 'chicken', { coins: 15 }, 10), '+🪙15 Got it!'); rewardFly({ coins: 15 }, ch.x, ch.z); e.chasing = false; const sh = npcs.find(v => v.id === 'shanti'); if (sh) { sh.react = 2; say(sh, 'Shabash! Meri pyaari murgi! 🐔💛', 2.4); } endEvent(true); }
-    else if (e.t > 80 && !e.chasing) endEvent(true);
-  }
+  if (!G.ev) { const Qc = L.quest(S); if (Qc && Qc.id === 'f4') G.evT = Math.min(G.evT, 3); if (!G.mini && !veh && S.done.includes('q3') && (G.evT -= dt) <= 0) startEvent(Qc && Qc.id === 'f4' ? 'chicken' : pick(EVENTS)); return; }
+  const e = G.ev; e.t += dt; if (e.g && e.kind !== 'baraat') { e.g.update(dt); e.g.a.update(dt); }
+  if (e.kind === 'cow') { const g = e.g, d = Math.hypot(me.x - g.x, me.z - g.z); if (g.moving) g.a.play('run'); if (e.chasing) { if ((e.re = (e.re || 0) - dt) <= 0) { me.go(g.x, g.z, null, true); e.re = 0.4; } if (d < 3.5) { g.speed = 6; g.go(g.x - 30, g.z + 10, null, true); say(g, 'MOOOO! 😱', 2); sfx('moo'); e.chasing = false; me.stop(); after(L.found(S, 'goat', { coins: 15 }, 8), '+🪙15 Crops saved! 🌾'); rewardFly({ coins: 15 }, g.x, g.z); const r = npcs.find(v => v.id === 'ramu'); if (r) { r.react = 2; say(r, 'Shukriya beta! 😂👏', 2.4); } endEvent(); return; } } else if (e.phase === 'eat') { g.a.play('eat'); if (Math.random() < dt * 0.3) say(g, pick(['Nom nom 😋', 'Mooo 🌾', '*chomp chomp*']), 1.4); } if (!e.chasing && e.t > 50) { g.go(-80, g.z, null, true); endEvent(); } }
+  if (e.kind === 'donkey') { if (e.phase === 'sit') e.g.a.play('headlow'); else if (e.g.moving) e.g.a.play('walk'); if (e.t > 70) { e.g.go(-30, 30); endEvent(); } }
+  if (e.kind === 'baraat') { for (const m of e.crowd) { m.update(dt); m.a.update(dt); m.a.play(m.a.spec ? 'dance' : m.moving ? 'walk' : 'idle'); } if (Math.random() < dt * 0.8) sfx('kids'); if (e.t > 50 && e.phase === 'walk') { e.phase = 'leave'; e.crowd.forEach(m => m.go(m.x, -40)); } if (e.phase === 'leave' && !e.crowd[1].path.length) endEvent(true); }
+  if (e.kind === 'chicken') { const ch = e.g, dx = ch.x - me.x, dz = ch.z - me.z, d = Math.hypot(dx, dz); if (e.chasing && (e.re = (e.re || 0) - dt) <= 0) { me.go(ch.x, ch.z, null, true); e.re = 0.3; } if ((d < 7 && !ch.path.length) || (e.chasing && d < 7 && (e.fl = (e.fl || 0) - dt) <= 0)) { e.fl = 0.5; let a = Math.atan2(dx, dz) + rnd(-0.9, 0.9); for (let k = 0; k < 8; k++) { const tx = ch.x + Math.sin(a) * 5, tz = ch.z + Math.cos(a) * 5; if (walkable(tx, tz)) { ch.path = [[tx, tz]]; break; } a += 0.8; } if (Math.random() < 0.3) sfx('squawk'); } ch.a.play(ch.moving ? 'run' : 'idle'); if (d < 1.3) { puff(_p.set(ch.x, 0.6, ch.z), 18, 0xffffff, { size: 0.35, speed: 3, life: 1, grav: 2 }); sfx('squawk'); vib(40); me.stop(); me.cheer = 1.4; say(me, 'Pakad liya! 🐔🙌', 1.8); after(L.found(S, 'chicken', { coins: 15 }, 10), '+🪙15 Got it!'); rewardFly({ coins: 15 }, ch.x, ch.z); e.chasing = false; const sh = npcs.find(v => v.id === 'shanti'); if (sh) { sh.react = 2; say(sh, 'Shabash! Meri pyaari murgi! 🐔💛', 2.4); } endEvent(true); } else if (e.t > 80 && !e.chasing) endEvent(true); }
 }
-G.leaving = [];
 
-// ---------------- mini-games: fishing on the jetty, gully cricket with the kids ----------------
+// ---------------- mini-games: fishing at the jetty, gully cricket with the kids ----------------
 const gameMsg = t => { $('gameMsg').innerHTML = t; };
 function startMini(m) { G.mini = m; closeBubble(); cancelJobs(); $('hud').classList.add('mini'); $('bigB').textContent = m.label; $('bigB').classList.remove('hot'); }
 function endMini() { if (!G.mini) return; const m = G.mini; G.mini = null; if (m.cleanup) m.cleanup(); hold(me, null); $('hud').classList.remove('mini'); music(musicBase); }
@@ -614,73 +628,61 @@ $('bigB').addEventListener('pointerdown', e => { e.stopPropagation(); Audio.resu
 $('quitB').onclick = () => { sfx('pop'); endMini(); };
 let bobber = null, fline = null;
 function startFishing() {
-  const sx = LAY.jetty.x, sz = LAY.jetty.at[1]; me.x = sx; me.z = sz; me.ry = PI; me.stop(); me.y = 0.5; hold(me, 'rod'); me.a.play('fish');
+  const sx = LAY.jetty.x, sz = LAY.jetty.at[1]; me.x = sx; me.z = sz; me.ry = PI; me.stop(); me.y = 0.5; hold(me, 'rod'); me.a.play('sit');
   if (!bobber) { bobber = new THREE.Group(); bobber.add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshLambertMaterial({ color: 0xff2a2a })), new THREE.Mesh(new THREE.SphereGeometry(0.131, 10, 8, 0, PI * 2, PI / 2, PI / 2), new THREE.MeshLambertMaterial({ color: 0xffffff }))); scene.add(bobber); fline = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0xffffff })); fline.frustumCulled = false; scene.add(fline); }
-  bobber.visible = fline.visible = false;
-  const F = { st: 'idle', t: 0, fx: 0, fz: 0, caught: 0 }, tp = new THREE.Vector3();
+  bobber.visible = fline.visible = false; const F = { st: 'idle', t: 0, fx: 0, fz: 0, caught: 0 }, tp = new THREE.Vector3();
   const cast = () => { F.st = 'cast'; F.t = 0; F.fx = sx + rnd(-1.5, 1.5); F.fz = sz - rnd(3.5, 5); F.wait = rnd(1.5, 4); bobber.visible = fline.visible = true; sfx('reel'); gameMsg('🎣 Wait for the float to <b>dip</b>…'); $('bigB').textContent = 'WAIT…'; };
-  startMini({ label: 'CAST', cam(P2, Lk) { P2.set(sx + 4.5, 4.8, sz + 5.5); Lk.set(sx - 0.5, 0.4, sz - 3); },
-    tap() {
-      if (F.st === 'idle' || F.st === 'gone' || F.st === 'got') { cast(); return; }
-      if (F.st === 'wait' || F.st === 'cast') { F.st = 'gone'; F.t = 0; gameMsg('Too early! 🐟💨 Tap CAST to try again'); me.a.pull = 1; sfx('splash'); $('bigB').textContent = 'CAST'; bobber.visible = fline.visible = false; return; }
-      if (F.st === 'bite') { F.st = 'reel'; F.t = 0; me.a.pull = 1; sfx('reel'); vib(40); const f = lambertize(M.fish(pick([0xc8a050, 0x8a9aa8, 0xd87a3a, 0x6a8a4a]))); f.position.set(F.fx, 0.2, F.fz); scene.add(f); F.fish = f; puff(_p.set(F.fx, 0.2, F.fz), 16, 0xc8e8ff, { size: 0.35, speed: 3, life: 0.6, grav: 8 }); }
-    },
-    update(dt) {
-      F.t += dt; me.a.pull = Math.max(0, (me.a.pull || 0) - dt * 2); me.a.play('fish'); me.a.update(dt);
-      if (me.a.tool) { me.a.tool.updateWorldMatrix(true, true); tp.set(0, 2.3, 0); me.a.tool.localToWorld(tp); }
-      if (F.st === 'cast') { const k = Math.min(1, F.t / 0.6); bobber.position.set(tp.x + (F.fx - tp.x) * k, tp.y + (0.12 - tp.y) * k + Math.sin(k * PI) * 2, tp.z + (F.fz - tp.z) * k); if (k >= 1) { F.st = 'wait'; F.t = 0; sfx('plop'); puff(_p.set(F.fx, 0.15, F.fz), 6, 0xc8e8ff, { size: 0.3, speed: 1.5, life: 0.5, grav: 6 }); } }
+  startMini({ label: 'CAST', cam(P2, Lk) { P2.set(sx + 4, 3.6, sz + 5); Lk.set(sx - 0.5, 0.6, sz - 3); },
+    tap() { if (F.st === 'idle' || F.st === 'gone' || F.st === 'got') { cast(); return; } if (F.st === 'wait' || F.st === 'cast') { F.st = 'gone'; F.t = 0; gameMsg('Too early! 🐟💨 Tap CAST to try again'); sfx('splash'); $('bigB').textContent = 'CAST'; bobber.visible = fline.visible = false; return; } if (F.st === 'bite') { F.st = 'reel'; F.t = 0; sfx('reel'); vib(40); const f = lambertize(M.fish(pick([0xc8a050, 0x8a9aa8, 0xd87a3a, 0x6a8a4a]))); f.position.set(F.fx, 0.2, F.fz); scene.add(f); F.fish = f; puff(_p.set(F.fx, 0.2, F.fz), 16, 0xc8e8ff, { size: 0.35, speed: 3, life: 0.6, grav: 8 }); } },
+    update(dt) { F.t += dt; me.a.play('sit'); me.a.update(dt); if (me.a.tool) { me.a.tool.updateWorldMatrix(true, true); tp.set(0, 2.3, 0); me.a.tool.localToWorld(tp); }
+      if (F.st === 'cast') { const k = Math.min(1, F.t / 0.6); bobber.position.set(tp.x + (F.fx - tp.x) * k, tp.y + (0.12 - tp.y) * k + Math.sin(k * PI) * 2, tp.z + (F.fz - tp.z) * k); if (k >= 1) { F.st = 'wait'; F.t = 0; sfx('plop'); } }
       else if (F.st === 'wait') { bobber.position.set(F.fx, 0.14 + Math.sin(F.t * 3) * 0.03, F.fz); if (F.t > F.wait) { F.st = 'bite'; F.t = 0; sfx('plop'); vib(25); gameMsg('❗ PULL NOW! ❗'); $('bigB').textContent = 'PULL!'; $('bigB').classList.add('hot'); } }
-      else if (F.st === 'bite') { bobber.position.set(F.fx, 0.02 - Math.abs(Math.sin(F.t * 18)) * 0.14, F.fz); if (Math.random() < 0.3) puff(_p.set(F.fx, 0.15, F.fz), 1, 0xc8e8ff, { size: 0.25, speed: 1.5, life: 0.4, grav: 6 }); if (F.t > 1.0) { F.st = 'gone'; F.t = 0; gameMsg('It got away! 😅 Be quicker. Tap CAST'); $('bigB').textContent = 'CAST'; $('bigB').classList.remove('hot'); bobber.visible = fline.visible = false; } }
-      else if (F.st === 'reel') { const k = Math.min(1, F.t / 0.8); F.fish.position.set(F.fx + (me.x - F.fx) * k, 0.2 + Math.sin(k * PI) * 2.6 + k, F.fz + (me.z - F.fz) * k); F.fish.rotation.x += dt * 12; bobber.position.copy(F.fish.position); $('bigB').classList.remove('hot'); if (k >= 1) { scene.remove(F.fish); F.fish = null; F.st = 'got'; F.caught++; after(L.found(S, 'fish', { fish: 1 }, 6), '+1 🐟 Fish!'); rewardFly({ fish: 1 }, me.x, me.z); sfx('coins'); me.a.setFace('big', 1.5); gameMsg(`🎉 Caught one! (${F.caught}) Tap CAST for more`); $('bigB').textContent = 'CAST'; bobber.visible = fline.visible = false; } }
-      if (bobber.visible) { const a = fline.geometry.attributes.position; a.setXYZ(0, tp.x, tp.y, tp.z); a.setXYZ(1, bobber.position.x, bobber.position.y + 0.1, bobber.position.z); a.needsUpdate = true; }
-    },
-    cleanup() { bobber.visible = fline.visible = false; if (F.fish) scene.remove(F.fish); me.y = 0; me.x = sx; me.z = LAY.jetty.z + 3.6; },
-  });
+      else if (F.st === 'bite') { bobber.position.set(F.fx, 0.02 - Math.abs(Math.sin(F.t * 18)) * 0.14, F.fz); if (F.t > 1.0) { F.st = 'gone'; F.t = 0; gameMsg('It got away! 😅 Be quicker. Tap CAST'); $('bigB').textContent = 'CAST'; $('bigB').classList.remove('hot'); bobber.visible = fline.visible = false; } }
+      else if (F.st === 'reel') { const k = Math.min(1, F.t / 0.8); F.fish.position.set(F.fx + (me.x - F.fx) * k, 0.2 + Math.sin(k * PI) * 2.6 + k, F.fz + (me.z - F.fz) * k); F.fish.rotation.x += dt * 12; bobber.position.copy(F.fish.position); $('bigB').classList.remove('hot'); if (k >= 1) { scene.remove(F.fish); F.fish = null; F.st = 'got'; F.caught++; after(L.found(S, 'fish', { fish: 1 }, 6), '+1 🐟 Fish!'); rewardFly({ fish: 1 }, me.x, me.z); sfx('coins'); gameMsg(`🎉 Caught one! (${F.caught}) Tap CAST for more`); $('bigB').textContent = 'CAST'; bobber.visible = fline.visible = false; } }
+      if (bobber.visible) { const a = fline.geometry.attributes.position; a.setXYZ(0, tp.x, tp.y, tp.z); a.setXYZ(1, bobber.position.x, bobber.position.y + 0.1, bobber.position.z); a.needsUpdate = true; } },
+    cleanup() { bobber.visible = fline.visible = false; if (F.fish) scene.remove(F.fish); me.y = 0; me.x = sx; me.z = LAY.jetty.z + 3.8; } });
   gameMsg('🎣 Tap <b>CAST</b> to throw your line'); music('chill');
 }
 let ballM = null;
 function startCricket() {
   const c = LAY.cricket, [bx, bz] = c.bat; me.x = bx; me.z = bz; me.ry = PI / 2; me.stop(); hold(me, 'bat');
-  const bow = extras.find(v => v.kid === 'bowl'), bat0 = extras.find(v => v.kid === 'bat'); if (bat0) { bat0.x = c.x; bat0.z = c.z + 5; bat0.ry = PI; hold(bat0, null); bat0.a.play('cheer'); }
+  const bow = extras.find(v => v.kid === 'bowl'), bat0 = extras.find(v => v.kid === 'bat'); if (bat0) { bat0.x = c.x; bat0.z = c.z + 5; bat0.ry = PI; hold(bat0, null); }
   if (!ballM) { ballM = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshLambertMaterial({ color: 0xd82a2a })); ballM.castShadow = true; scene.add(ballM); } ballM.visible = false;
   const R = { ball: 0, runs: 0, st: 'wait', t: 0, v: null, scored: [] }; let swingT = 0;
-  const shot = runs => { R.runs += runs; R.scored.push(runs); if (runs >= 4) { sfx('kids'); sfx('fanfare', 0.15); for (const k of extras) if (k.kid) { k.a.play('cheer'); k.a.setFace('big', 1.5); } confetti(bx + 4, bz); } else if (runs) sfx('pop'); popText(runs === 6 ? 'SIX! 🎉' : runs === 4 ? 'FOUR! 🔥' : runs ? '+' + runs : 'MISSED 😅', _p.set(bx + 1, 3, bz), runs >= 4 ? '#ffe066' : '#ffffff', runs >= 4 ? 40 : 26, 1); };
+  const shot = runs => { R.runs += runs; R.scored.push(runs); if (runs >= 4) { sfx('kids'); sfx('fanfare', 0.15); for (const k of extras) if (k.kid) k.a.play('yes'); confetti(bx + 4, bz); } else if (runs) sfx('pop'); popText(runs === 6 ? 'SIX! 🎉' : runs === 4 ? 'FOUR! 🔥' : runs ? '+' + runs : 'MISSED 😅', _p.set(bx + 1, 3, bz), runs >= 4 ? '#ffe066' : '#ffffff', runs >= 4 ? 40 : 26, 1); };
   const next = () => { R.ball++; R.st = 'runup'; R.t = 0; R.bounced = 0; };
-  startMini({ cricket: true, label: 'HIT!', cam(P2, Lk) { P2.set(bx - 5.5, 3.6, bz + 3.4); Lk.set(bx + 7, 0.9, bz - 0.6); },
-    tap() { if (swingT > 0 || R.st === 'end') return; swingT = 0.45; sfx('pop'); if (R.st === 'ball') { const e = Math.abs(R.t - 1.0), runs = e < 0.09 ? 6 : e < 0.17 ? 4 : e < 0.26 ? 2 : e < 0.38 ? 1 : 0; if (runs) { R.st = 'hit'; R.t = 0; sfx('wood'); vib(30); const a = rnd(-0.9, 0.9), sp = 9 + runs * 3; R.v = new THREE.Vector3(Math.cos(a) * sp, runs === 6 ? 13 : runs === 4 ? 4 : 6, Math.sin(a) * sp); shot(runs); } } },
-    update(dt) {
-      R.t += dt; swingT = Math.max(0, swingT - dt); me.a.swing = swingT > 0 ? Math.sin((0.45 - swingT) / 0.45 * PI) : 0; me.a.play('bat'); me.a.update(dt);
-      const rel = [c.bowl[0] - 2.4, 1.9, c.bowl[1]], arr = [bx + 0.3, 0.75, bz];
-      if (bow) { bow.x = R.st === 'runup' ? c.bowl[0] + 1.5 - Math.min(1, R.t / 0.9) * 1.8 : c.bowl[0]; bow.ry = -PI / 2; bow.a.play(R.st === 'runup' ? 'run' : R.st === 'ball' && R.t < 0.5 ? 'bowl' : 'idle'); }
-      if (R.st === 'wait' && R.t > 1.2) next();
-      else if (R.st === 'runup' && R.t > 0.9) { R.st = 'ball'; R.t = 0; ballM.visible = true; $('bigB').classList.add('hot'); }
+  startMini({ cricket: true, label: 'HIT!', cam(P2, Lk) { P2.set(bx - 5, 2.8, bz + 3.2); Lk.set(bx + 7, 1.0, bz - 0.6); },
+    tap() { if (swingT > 0 || R.st === 'end') return; swingT = 0.6; me.a.play('swing'); sfx('pop'); if (R.st === 'ball') { const e = Math.abs(R.t - 1.0), runs = e < 0.1 ? 6 : e < 0.18 ? 4 : e < 0.28 ? 2 : e < 0.4 ? 1 : 0; if (runs) { R.st = 'hit'; R.t = 0; sfx('wood'); vib(30); const a = rnd(-0.9, 0.9), sp = 9 + runs * 3; R.v = new THREE.Vector3(Math.cos(a) * sp, runs === 6 ? 13 : runs === 4 ? 4 : 6, Math.sin(a) * sp); shot(runs); } } },
+    update(dt) { R.t += dt; swingT = Math.max(0, swingT - dt); if (swingT <= 0 && me.a.clip === 'swing' && me.a.done()) me.a.play('idle'); me.a.update(dt);
+      const rel = [c.bowl[0] - 2.4, 1.9, c.bowl[1]], arr = [bx + 0.3, 0.8, bz];
+      if (bow) { bow.x = R.st === 'runup' ? c.bowl[0] + 1.5 - Math.min(1, R.t / 0.9) * 1.8 : c.bowl[0]; bow.ry = -PI / 2; bow.a.play(R.st === 'runup' ? 'jog' : R.st === 'ball' && R.t < 0.5 ? 'throw' : 'idle'); }
+      if (R.st === 'wait' && R.t > 1.2) next(); else if (R.st === 'runup' && R.t > 0.9) { R.st = 'ball'; R.t = 0; ballM.visible = true; $('bigB').classList.add('hot'); }
       else if (R.st === 'ball') { const k = R.t / 1.0, b = 0.62; ballM.position.set(rel[0] + (arr[0] - rel[0]) * k, k < b ? rel[1] + (0.07 - rel[1]) * (k / b) ** 1.4 : 0.07 + (arr[1] - 0.07) * Math.sin((k - b) / (1 - b) * PI / 2), rel[2]); if (k > b && !R.bounced) { R.bounced = 1; sfx('pop'); } if (k > 1.35) { R.st = 'after'; R.t = 0; sfx('wood'); shot(0); ballM.visible = false; $('bigB').classList.remove('hot'); } }
       else if (R.st === 'hit') { $('bigB').classList.remove('hot'); R.v.y -= 20 * dt; ballM.position.addScaledVector(R.v, dt); if (ballM.position.y < 0.12) { ballM.position.y = 0.12; R.v.y = Math.abs(R.v.y) * 0.4; R.v.x *= 0.7; R.v.z *= 0.7; } if (R.t > 1.6) { R.st = 'after'; R.t = 0; ballM.visible = false; } }
       else if (R.st === 'after' && R.t > 0.9) { if (R.ball >= 6) { R.st = 'end'; after(L.cricket(S, R.runs)); banner(`🏏 ${R.runs} runs!`, R.runs >= 18 ? 'What a knock! The kids love you!' : R.runs >= 8 ? 'Well played!' : 'Practice makes perfect!', 2.2); sfx(R.runs >= 8 ? 'fanfare' : 'pop'); if (R.runs) rewardFly({ coins: R.runs * 3 }, bx, bz); setTimeout(endMini, 1400); } else next(); }
-      if (R.st !== 'end') gameMsg(`🏏 Runs: <b>${R.runs}</b> · Ball ${Math.max(1, Math.min(6, R.ball))}/6 &nbsp;${R.scored.map(x => x >= 4 ? '<b>' + x + '</b>' : x).join(' ')}`);
-    },
-    cleanup() { ballM.visible = false; if (bat0) { bat0.x = bat0.home[0]; bat0.z = bat0.home[1]; hold(bat0, 'bat'); } me.x = bx; me.z = bz + 2; },
-  });
+      if (R.st !== 'end') gameMsg(`🏏 Runs: <b>${R.runs}</b> · Ball ${Math.max(1, Math.min(6, R.ball))}/6 &nbsp;${R.scored.map(x => x >= 4 ? '<b>' + x + '</b>' : x).join(' ')}`); },
+    cleanup() { ballM.visible = false; if (bat0) { bat0.x = bat0.home[0]; bat0.z = bat0.home[1]; hold(bat0, 'bat'); } me.x = bx; me.z = bz + 2; } });
   gameMsg('🏏 Tap <b>HIT!</b> when the ball reaches you'); music('parade');
 }
-
 // ---------------- panels ----------------
-function openMarket(kirana) {
-  const sellable = Object.keys(ITEMS).filter(k => ITEMS[k].sell && L.count(S, k) > 0), buys = ['wood', 'stone', 'fodder', 'water'];
+function openMarket(kirana, mandi, only) {
+  const cartNear = VEH.some(v => (v.kind === 'cart' || (v.kind === 'tractor' && v.impl === 'trolley')) && Math.hypot(v.x - me.x, v.z - me.z) < 14), bonus = only ? 1.15 : mandi ? (cartNear ? 1.25 : 1.15) : 1;
+  const sellable = Object.keys(ITEMS).filter(k => ITEMS[k].sell && L.count(S, k) > 0 && (!only || k === only || k === 'paneer')), buys = mandi || only ? [] : ['wood', 'stone', 'fodder', 'water'];
+  const price = k => Math.round(L.sellPrice(S, k) * bonus), re = () => openMarket(kirana, mandi, only);
   const amt = (k, n, tag, dis) => `<button data-${tag}="${k}" data-n="${n}" ${dis ? 'disabled' : ''}>${n === 'all' ? 'ALL' : n}</button>`;
-  openModal(`<h2>🛒 ${kirana ? 'Kirana Shop' : "Mohan's Market"}</h2><p>🪙 <b>${S.coins}</b>${L.has(S, 'kirana') ? ' · Kirana bonus: +10% on all sales' : ''}</p>
-    <h3>SELL</h3><div class="list">${sellable.length ? sellable.map(k => `<div class="card"><div class="ico">${ITEMS[k].ico}</div><div class="txt"><b>${ITEMS[k].name} × ${L.count(S, k)}</b><span class="cost">🪙${L.sellPrice(S, k)} each</span></div><div class="amount">${amt(k, 1, 's')}${amt(k, 'all', 's')}</div></div>`).join('') : '<p class="tip">Nothing to sell yet. Harvest crops, catch fish, shake mangoes!</p>'}</div>
-    <h3>BUY</h3><div class="list">${buys.map(k => `<div class="card"><div class="ico">${ITEMS[k].ico}</div><div class="txt"><b>${ITEMS[k].name}</b><span class="cost">🪙${ITEMS[k].buy} each · you have ${L.count(S, k)}</span></div><div class="amount">${amt(k, 1, 'b', S.coins < ITEMS[k].buy)}${amt(k, 5, 'b', S.coins < ITEMS[k].buy * 5)}</div></div>`).join('')}</div>
+  openModal(`<h2>${only ? '🥛 Milk Collection Centre' : mandi ? '⚖️ Krishi Mandi' : kirana ? '🛒 Kirana Shop' : "🛒 Mohan's Stall"}</h2><p>🪙 <b>${S.coins}</b>${bonus > 1 ? ` · <b>+${Math.round((bonus - 1) * 100)}%</b> better price${mandi && !cartNear ? ' (bring the 🐂 cart or 🛒 trolley here for +25%)' : ''}` : ''}${L.has(S, 'kirana') ? ' · Kirana bonus +10%' : ''}</p>
+    <h3>SELL</h3><div class="list">${sellable.length ? sellable.map(k => `<div class="card"><div class="ico">${ITEMS[k].ico}</div><div class="txt"><b>${ITEMS[k].name} × ${L.count(S, k)}</b><span class="cost">🪙${price(k)} each</span></div><div class="amount">${amt(k, 1, 's')}${amt(k, 'all', 's')}</div></div>`).join('') : (only ? '<p class="tip">No milk yet. Feed your cows at the dairy shed and milk them!</p>' : '<p class="tip">Nothing to sell yet. Harvest crops, catch fish, shake mangoes!</p>')}</div>
+    ${buys.length ? '<h3>BUY</h3>' : ''}<div class="list">${buys.map(k => `<div class="card"><div class="ico">${ITEMS[k].ico}</div><div class="txt"><b>${ITEMS[k].name}</b><span class="cost">🪙${ITEMS[k].buy} each · you have ${L.count(S, k)}</span></div><div class="amount">${amt(k, 1, 'b', S.coins < ITEMS[k].buy)}${amt(k, 5, 'b', S.coins < ITEMS[k].buy * 5)}</div></div>`).join('')}</div>
     ${adReady() ? '<div class="row"><button class="btn blue small" id="adB">📺 WATCH AN AD: +60 🪙</button></div>' : ''}<div class="row"><button class="btn" id="cB">DONE</button></div>`);
-  document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const k = b.dataset.s, n = b.dataset.n === 'all' ? L.count(S, k) : 1, r = after(L.sell(S, k, n)); if (r.ok) sfx('coins'); openMarket(kirana); });
-  document.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { const r = after(L.buy(S, b.dataset.b, +b.dataset.n)); if (r.ok) sfx('kaching'); openMarket(kirana); });
-  if ($('adB')) $('adB').onclick = () => { sfx('pop'); rewardAd('coins', ok => { if (!ok) return; S.coins += 60; hudRes(); save(); sfx('coins'); openMarket(kirana); }); };
-  $('cB').onclick = () => { sfx('pop'); closeModal(); const mo = npcs.find(v => v.id === 'mohan'); if (mo) say(mo, pick(['Phir aana! 😄', 'Dhanyavaad! 🙏', 'Best deal, na? 😉']), 2); };
+  document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const k = b.dataset.s, n = b.dataset.n === 'all' ? L.count(S, k) : 1, r = after(L.sell(S, k, n, bonus)); if (r.ok) { sfx('coins'); if (mandi || only) after(L.event(S, 'mandi')); } re(); });
+  document.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { const r = after(L.buy(S, b.dataset.b, +b.dataset.n)); if (r.ok) sfx('kaching'); re(); });
+  if ($('adB')) $('adB').onclick = () => { sfx('pop'); rewardAd('coins', ok => { if (!ok) return; S.coins += 60; hudRes(); save(); sfx('coins'); re(); }); };
+  $('cB').onclick = () => { sfx('pop'); closeModal(); const mo = npcs.find(v => v.id === 'mohan'); if (mo && !mandi && !only) say(mo, pick(['Phir aana! 😄', 'Dhanyavaad! 🙏', 'Best deal, na? 😉']), 2); };
 }
-function openPen() {
-  const lv = L.level(S);
-  openModal(`<h2>🐄 Buy Animals (${S.animals.length}/${PEN_SIZE})</h2><p>Animals eat 🌾 fodder (you have ${L.count(S, 'fodder')}) and give milk and eggs.</p><div class="list">${Object.entries(ANIMALS).map(([k, A]) => { const lock = lv < A.level; return `<div class="card ${lock ? 'locked' : ''}"><div class="ico">${A.ico}</div><div class="txt"><b>${A.name}</b>${lock ? `🔒 Level ${A.level}` : `Gives ${A.qty} ${ITEMS[A.product].ico} every ${A.cooldown}s · eats ${A.food} 🌾`}</div><button class="btn small green" data-a="${k}" ${lock || S.coins < A.cost || S.animals.length >= PEN_SIZE ? 'disabled' : ''}>🪙${A.cost}</button></div>`; }).join('')}</div><div class="row"><button class="btn" id="cB">DONE</button></div>`);
-  document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const r = after(L.buyAnimal(S, b.dataset.a, now())); if (r.ok) { sfx(b.dataset.a === 'chicken' ? 'squawk' : 'moo'); sfx('kaching', 0.2); syncAnimals(); closeModal(); confetti(LAY.pen.x, LAY.pen.z, 20); return; } openPen(); });
+function openPen(which) {
+  const lv = L.level(S), list = Object.entries(ANIMALS).filter(([k]) => !which || (k === 'chicken') === (which === 'chicken')), P3 = which === 'chicken' ? LAY.poultry : LAY.dairy;
+  openModal(`<h2>${which === 'chicken' ? '🐔 Buy Hens' : '🐄 Buy Cattle'} (${S.animals.length}/${PEN_SIZE})</h2><p>Animals eat 🌾 fodder (you have ${L.count(S, 'fodder')}) and give milk and eggs.</p><div class="list">${list.map(([k, A]) => { const lock = lv < A.level; return `<div class="card ${lock ? 'locked' : ''}"><div class="ico">${A.ico}</div><div class="txt"><b>${A.name}</b>${lock ? `🔒 Level ${A.level}` : `Gives ${A.qty} ${ITEMS[A.product].ico} every ${A.cooldown}s · eats ${A.food} 🌾`}</div><button class="btn small green" data-a="${k}" ${lock || S.coins < A.cost || S.animals.length >= PEN_SIZE ? 'disabled' : ''}>🪙${A.cost}</button></div>`; }).join('')}</div><div class="row"><button class="btn" id="cB">DONE</button></div>`);
+  document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const r = after(L.buyAnimal(S, b.dataset.a, now())); if (r.ok) { sfx(b.dataset.a === 'chicken' ? 'squawk' : 'moo'); sfx('kaching', 0.2); syncAnimals(); closeModal(); confetti(P3.x, P3.z, 20); return; } openPen(which); });
   $('cB').onclick = () => { sfx('pop'); closeModal(); };
 }
 function openDairy() {
@@ -713,11 +715,11 @@ function openProfile(back) {
     <h3>Kurta colour</h3><div class="row wrap">${TINTS.map(c => `<button class="swatch ${S.avatar.tint === c ? 'on' : ''}" data-t="${c}" style="background:#${c.toString(16).padStart(6, '0')}"></button>`).join('')}</div>
     <div class="stat2"><span>⭐ Level</span><b>${L.level(S)}</b></div><div class="stat2"><span>XP</span><b>${S.xp}</b></div><div class="row"><button class="btn green" id="cB">SAVE</button></div>`);
   const keep = () => { const v = $('vn').value.trim(); if (v) S.name = v.slice(0, 20); };
-  document.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { keep(); S.avatar.fem = +b.dataset.h; if (P) makePlayer(); sfx('pop'); save(); openProfile(back); });
-  document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { keep(); S.avatar.tint = +b.dataset.t; if (P) makePlayer(); sfx('pop'); save(); openProfile(back); });
-  $('cB').onclick = () => { keep(); save(); if (P) syncWorld(); sfx('pop'); closeModal(); refreshHome(); if (back) back(); };
+  document.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { keep(); S.avatar.fem = +b.dataset.h; if (me) makePlayer(); sfx('pop'); save(); openProfile(back); });
+  document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { keep(); S.avatar.tint = +b.dataset.t; if (me) makePlayer(); sfx('pop'); save(); openProfile(back); });
+  $('cB').onclick = () => { keep(); save(); if (me) syncWorld(); sfx('pop'); closeModal(); refreshHome(); if (back) back(); };
 }
-function settings() { settingsPanel(PF, 'Apna Gaon', 'Village, buildings, villagers and animals: BajrangVerse Studios · Plants: Quaternius (CC0)<br>Music: "Vadodora", "Lotus", "Jalandhar", "Sergio\'s Magic Dustbin", "Fluffing a Duck", "Meatball Parade" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0', k => { if (k === 'music') { curMusic = ''; if (PF.set.music) music(G.state === 'home' ? 'title' : musicBase); else Music.stop(); } if (k === 'hi') { setQuality(PF.set.hi ? 2 : 0); shadowSize(); } }); }
+function settings() { settingsPanel(PF, 'Apna Gaon', 'Game, village and machines: BajrangVerse Studios · Village people, animals and plants: Quaternius (CC0) · Textures and trees: Poly Haven (CC0)<br>Music: "Vadodora", "Lotus", "Jalandhar", "Sergio\'s Magic Dustbin", "Fluffing a Duck", "Meatball Parade" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0', k => { if (k === 'music') { curMusic = ''; if (PF.set.music) music(G.state === 'home' ? 'title' : musicBase); else Music.stop(); } if (k === 'hi') { setQuality(PF.set.hi ? 2 : 0); shadowSize(); } }); }
 
 // ---------------- building mode ----------------
 let build = null;
@@ -734,7 +736,7 @@ function freeSpotFor(id, cx, cz) { for (let r = 0; r < 70; r += 2) for (let a = 
 function startPlace(id) {
   closeBubble(); const m = buildModel(id); m.traverse(q => { if (q.isMesh) { q.material = GHOST_OK; q.renderOrder = 4; q.castShadow = false; } }); scene.add(m);
   const foot = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), GHOST_OK.clone()); foot.material.opacity = 0.35; foot.rotation.x = -PI / 2; foot.position.y = 0.1; scene.add(foot);
-  const [fx, fz] = freeSpotFor(id, camS.x, camS.z); build = { id, rot: 0, fx, fz, ghost: m, foot, ok: false }; showSpot(fx, fz);
+  const [fx, fz] = freeSpotFor(id, me.x + Math.sin(me.ry) * 8, me.z + Math.cos(me.ry) * 8); build = { id, rot: 0, fx, fz, ghost: m, foot, ok: false };
   $('hud').classList.add('building'); placeGhost(); banner('🔨 ' + BUILDINGS[id].name, 'Tap the ground to move it', 1.8);
 }
 function placeGhost() {
@@ -760,7 +762,7 @@ function relocateBuildings() {
   const out = [];
   for (const b of S.buildings) {
     const others = { ...S, buildings: out }; if (L.canPlace(others, b.id, b.x, b.z, b.rot, BLOCKED).ok) { out.push(b); continue; }
-    let done = false; for (let r = 0; r < 70 && !done; r += 2) for (let a = 0; a < 24 && !done; a++) for (const rot of [b.rot, (b.rot + 1) % 4]) { if (done) break; const [x, z] = L.snap(b.id, Math.cos(a / 24 * PI * 2) * r, 22 + Math.sin(a / 24 * PI * 2) * r * 0.8, rot); if (L.canPlace(others, b.id, x, z, rot, BLOCKED).ok) { out.push({ ...b, x, z, rot }); done = true; } }
+    let done = false; for (let r = 0; r < 90 && !done; r += 2) for (let a = 0; a < 24 && !done; a++) for (const rot of [b.rot, (b.rot + 1) % 4]) { if (done) break; const [x, z] = L.snap(b.id, -20 + Math.cos(a / 24 * PI * 2) * r, 10 + Math.sin(a / 24 * PI * 2) * r * 0.8, rot); if (L.canPlace(others, b.id, x, z, rot, BLOCKED).ok) { out.push({ ...b, x, z, rot }); done = true; } }
     if (!done) out.push(b);
   }
   S.buildings = out;
@@ -776,103 +778,153 @@ function hudRes() {
 }
 function questCard() {
   const Qc = L.quest(S), el = $('quest');
-  if (!Qc) { el.innerHTML = `<b>🏆 All missions done!</b><span>Keep building your dream village. More chapters are coming.</span>`; return; }
+  if (!Qc) { el.innerHTML = `<b>🏆 All missions done!</b><span>Keep farming and building your dream village.</span>`; return; }
   const g = Qc.goal, k = g.ev === 'earn' ? S.earned / g.n : g.ev === 'population' ? L.population(S) / g.n : S.q.n / g.n;
   const key = Qc.id + progressText(); if (el._k === key) return; const changed = el._k && el._k.split(/\d/)[0] !== key.split(/\d/)[0]; el._k = key;
-  el.innerHTML = `<b>${NPCS[Qc.giver].ico} ${Qc.title} <small>(${progressText()})</small></b><span>${Qc.hint}</span><div class="bar"><i style="width:${clamp(k, 0, 1) * 100}%"></i></div><div class="show">${g.ev === 'build' ? '🔨 BUILD IT' : '👆 SHOW ME'}</div>`;
+  el.innerHTML = `<b>${NPCS[Qc.giver].ico} ${Qc.title} <small>(${progressText()})</small></b><span>${Qc.hint}</span><div class="bar"><i style="width:${clamp(k, 0, 1) * 100}%"></i></div><div class="show">${g.ev === 'build' ? '🔨 BUILD IT' : '🧭 TAKE ME THERE'}</div>`;
   if (changed) { el.classList.remove('done'); void el.offsetWidth; el.classList.add('done'); }
 }
-$('quest').onclick = () => { sfx('pop'); const Qc = L.quest(S); if (Qc && Qc.goal.ev === 'build') { openBuild(Object.values(BUILDINGS).find(b => b === BUILDINGS[Qc.goal.id]) ? BUILDINGS[Qc.goal.id].cat : Qc.goal.id === 'house' ? 'Homes' : undefined); return; } const t = questTarget(); if (t) { showSpot(t.x, t.z); G.handT = 6; } else openMissions(); };
+// "take me there": your farmer walks there by himself (or the hand points at the right button)
+$('quest').onclick = () => {
+  sfx('pop'); const Qc = L.quest(S); if (!Qc || G.state !== 'play') return;
+  if (Qc.goal.ev === 'build') { openBuild(BUILDINGS[Qc.goal.id] ? BUILDINGS[Qc.goal.id].cat : Qc.goal.id === 'house' ? 'Homes' : undefined); return; }
+  const t = questTarget(); if (!t) { openMissions(); return; } G.handT = 8;
+  if (veh) { if (t.k === 'veh_' + veh.kind) return; banner('🧭 ' + Qc.title, Qc.hint, 2.2); G.arrowT = 10; return; }
+  const d = Math.hypot(t.x - me.x, t.z - me.z); if (d > (t.r || 1) + 2) { let bx = t.x, bz = t.z; for (let i = 0; i < 24 && !walkable(bx, bz); i++) { const a = i / 24 * PI * 2, rr = (t.r || 1) + 1.2; bx = t.x + Math.cos(a) * rr; bz = t.z + Math.sin(a) * rr; } if (!walkable(bx, bz)) { bx = t.x; bz = t.z + (t.r || 1) + 1.5; } walkTo(bx, bz); say(me, 'Chalo! 🚶', 1); }
+};
 $('lvlB').onclick = () => { sfx('pop'); openProfile(); };
 $('buildB').onclick = () => { sfx('pop'); openBuild(); }; $('bagB').onclick = () => { sfx('pop'); openBag(); }; $('menuB').onclick = () => { sfx('pop'); openMenu(); };
-$('meB').onclick = () => { sfx('pop'); showSpot(me.x, me.z); };
-// where the current mission wants you to tap: { x, z, h, k (target key), hint (which button) }
+$('mapB').onclick = () => { sfx('pop'); openMap(); }; $('mini2').onclick = () => { sfx('pop'); openMap(); };
+// where the current mission wants you to go: { x, z, h, r, k (target key), hint (which button) }
 function questTarget() {
-  const Qc = L.quest(S); if (!Qc || !me) return null; const t = now(), T = k => targets.find(q => q.k === k);
+  const Qc = L.quest(S); if (!Qc || !me) return null; const t = now(), all = allTargets(), T = k => all.find(q => q.k === k);
   const need = c => { if (L.count(S, 'wood') < (c.wood || 0)) return { ...T('wood'), hint: 'wood' }; if (L.count(S, 'stone') < (c.stone || 0)) return { ...T('quarry'), hint: 'stone' }; return null; };
-  const plotWith = acts => { let best = null, bd = 1e9; LAY.plots.forEach(([x, z], i) => { const a = L.plotAction(S.plots[i], t); if (!acts.includes(a)) return; const d = Math.hypot(x - me.x, z - me.z); if (d < bd) { bd = d; best = { ...T('plot' + i), hint: { clear: 'clear', plant: 'plant_wheat', water: 'water_plot', harvest: 'harvest' }[a] }; } }); return best; };
+  const plotWith = acts => { let best = null, bd = 1e9; LAY.fields.forEach(([x, z], i) => { const a = L.plotAction(S.plots[i], t); if (!acts.includes(a)) return; const d = Math.hypot(x - me.x, z - me.z); if (d < bd) { bd = d; best = { ...T('plot' + i), hint: { clear: 'clear', plant: 'plant_wheat', water: 'water_plot', harvest: 'harvest' }[a] }; } }); return best; };
+  const water = p => p && p.hint === 'water_plot' && L.count(S, 'water') < 3 ? { ...T('tubewell'), hint: 'water' } : p;
   switch (Qc.target) {
     case 'house': return Qc.id === 'q1' ? { ...T('house'), hint: 'reach' } : need(REPAIRS.house.cost) || { ...T('house'), hint: 'repair' };
     case 'well': return need(REPAIRS.well.cost) || { ...T('well'), hint: 'repair' };
     case 'stall': return { ...T('stall'), hint: 'stall' };
-    case 'pen': return { ...T('pen'), hint: Qc.id === 'q14' ? (S.animals.some(a => L.animalState(a, t) === 'ready') ? 'collect' : 'feed') : 'buy' };
-    case 'plot': { const p = Qc.id === 'q3' ? plotWith(['clear']) : Qc.id === 'q4' ? plotWith(['plant']) || plotWith(['clear']) : plotWith(['harvest']) || plotWith(['water']) || plotWith(['plant']) || plotWith(['clear']); if (p && p.hint === 'water_plot' && L.count(S, 'water') < 1) return { ...T('pond'), hint: 'water' }; return p; }
-    case 'dog': return moti ? { x: moti.x, z: moti.z, h: 1.5, k: 'dog', hint: 'pet' } : null;
+    case 'mandi': return L.count(S, 'wheat') + L.count(S, 'rice') + L.count(S, 'sugarcane') + L.count(S, 'potato') + L.count(S, 'mustard') > 0 || Object.keys(ITEMS).some(k => ITEMS[k].sell && L.count(S, k) > 0) ? { ...T('mandi'), hint: 'stall' } : water(plotWith(['harvest'])) || water(plotWith(['water'])) || plotWith(['plant']);
+    case 'dairyShop': return L.count(S, 'milk') ? { ...T('dairyShop'), hint: '' } : { ...T('pen'), hint: S.animals.some(a => a.kind !== 'chicken' && L.animalState(a, t) === 'ready') ? 'collect' : 'feed' };
+    case 'tractor': { if (veh && veh.kind === 'tractor') { const p = plotWith(['clear']); return p ? { ...p, hint: '' } : null; } const tr = T('veh_tractor'); return plotWith(['clear']) ? tr && { ...tr, hint: 'drive' } : plotWith(['plant']); }
+    case 'combine': { const ripe = plotWith(['harvest']); if (!ripe) return water(plotWith(['water'])) || plotWith(['plant']) || plotWith(['clear']); if (veh && veh.kind === 'harvester') return { ...ripe, hint: '' }; const hv = T('veh_harvester'); return hv ? { ...hv, hint: 'drive' } : ripe; }
+    case 'pen': { const hens = Qc.id === 'q11', k = hens ? 'poultry' : 'pen'; return { ...T(k), hint: Qc.id === 'q14' ? (S.animals.some(a => a.kind !== 'chicken' && L.animalState(a, t) === 'ready') ? 'collect' : 'feed') : 'buy' }; }
+    case 'plot': { const p = Qc.id === 'q3' ? plotWith(['clear']) : Qc.id === 'q4' ? plotWith(['plant']) || plotWith(['clear']) : plotWith(['harvest']) || plotWith(['water']) || plotWith(['plant']) || plotWith(['clear']); return water(p); }
+    case 'dog': return moti ? { x: moti.x, z: moti.z, h: 1.5, r: 1, k: 'dog', hint: 'pet' } : null;
     case 'jetty': return { ...T('jetty'), hint: 'fish' };
     case 'mango': return { ...T('mango'), hint: 'mango' };
     case 'cricket': return { ...T('cricket'), hint: 'cricket' };
-    case 'chicken': return G.ev && G.ev.kind === 'chicken' ? { x: G.ev.g.x, z: G.ev.g.z, h: 1.1, k: 'ev', hint: 'chicken' } : { ...T('pen'), hint: '' };
-    case 'treasure': return trea.on ? { x: trea.x, z: trea.z, h: 1, k: 'treasure', hint: 'dig' } : moti ? { x: moti.x, z: moti.z, h: 1.5, k: 'dog', hint: '' } : null;
-    case 'order': { const o = S.orders[0], v = o && npcs.find(q => q.id === o.npc); return v ? { x: v.x, z: v.z, h: 2.6, k: 'npc_' + v.id, hint: 'give' } : null; }
+    case 'chicken': return G.ev && G.ev.kind === 'chicken' ? { x: G.ev.g.x, z: G.ev.g.z, h: 1.1, r: 1, k: 'ev', hint: 'chicken' } : { ...T('poultry'), hint: '' };
+    case 'treasure': return trea.on ? { x: trea.x, z: trea.z, h: 1, r: 1.6, k: 'treasure', hint: 'dig' } : moti ? { x: moti.x, z: moti.z, h: 1.5, r: 1, k: 'dog', hint: '' } : null;
+    case 'order': { const o = S.orders[0], v = o && npcs.find(q => q.id === o.npc); return v ? { x: v.x, z: v.z, h: 2.6, r: 1, k: 'npc_' + v.id, hint: 'give' } : null; }
   }
   return null;
 }
-// the pointing hand: on the thing to tap, or on the right button of its bubble; an arrow at the screen edge when it is off screen
+// the pointing hand: on the right action button when you are there; otherwise a 3D arrow over the place and an arrow at
+// the screen edge when it is off screen
+const qArrow = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.2, 4), new THREE.MeshBasicMaterial({ color: 0xffd21a, depthTest: false, transparent: true, opacity: 0.95 })); qArrow.rotation.x = PI; qArrow.renderOrder = 9; qArrow.visible = false; scene.add(qArrow);
 function updateHand(dt) {
-  const H = $('hand'), Ed = $('edge'); G.handT = Math.max(0, (G.handT || 0) - dt);
-  const t = G.state === 'play' && !G.mini && !build && !modalOpen() && !job && !jobs.length && !me.moving ? questTarget() : null;
-  if (!t || !(L.level(S) < 5 || G.handT > 0)) { H.classList.remove('show'); Ed.classList.remove('show'); return; }
-  if (sel && sel.k === t.k) { const b = t.hint && $('bubble').querySelector(`button[data-h="${t.hint}"]`); if (b) { const r = b.getBoundingClientRect(); H.style.left = r.left + r.width / 2 + 'px'; H.style.top = r.top + r.height * 0.55 + 'px'; H.classList.add('show'); Ed.classList.remove('show'); return; } }
-  const [x, y, ok] = project(_p.set(t.x, (t.h || 1) * 0.55, t.z));
-  if (ok && x > 10 && x < innerWidth - 10 && y > 60 && y < innerHeight - 60) { H.style.left = clamp(x, 30, innerWidth - 50) + 'px'; H.style.top = clamp(y, 240, innerHeight - 140) + 'px'; H.classList.add('show'); Ed.classList.remove('show'); }
-  else { H.classList.remove('show'); const cx = innerWidth / 2, cy = innerHeight / 2; let dx = x - cx, dy = y - cy; if (!ok) { dx = -dx; dy = -dy; } const k = Math.min((innerWidth / 2 - 40) / Math.max(1, Math.abs(dx)), (innerHeight / 2 - 140) / Math.max(1, Math.abs(dy))); Ed.style.left = cx + dx * k + 'px'; Ed.style.top = clamp(cy + dy * k, 250, innerHeight - 120) + 'px'; Ed.classList.add('show'); Ed.onclick = () => { sfx('pop'); showSpot(t.x, t.z); }; }
+  const Hd = $('hand'), Ed = $('edge'); G.handT = Math.max(0, (G.handT || 0) - dt);
+  const t = G.state === 'play' && !G.mini && !build && !modalOpen() && !job && !jobs.length ? questTarget() : null;
+  const guide = t && (L.level(S) < 6 || G.handT > 0);
+  qArrow.visible = !!t; if (t) { qArrow.position.set(t.x, (t.h || 1) + 1.6 + Math.sin(G.t * 4) * 0.25, t.z); qArrow.rotation.y = G.t * 2; qArrow.scale.setScalar(veh ? 2 : 1.2); }
+  if (!guide) { Hd.classList.remove('show'); Ed.classList.remove('show'); return; }
+  // standing next to it: point at its button
+  if (near && near.k === t.k && t.hint) { const b = $('acts').querySelector(`button[data-h="${t.hint}"]`); if (b) { const r = b.getBoundingClientRect(); Hd.style.left = r.left + r.width / 2 + 'px'; Hd.style.top = r.top + r.height * 0.55 + 'px'; Hd.classList.add('show'); Ed.classList.remove('show'); return; } }
+  if (sel && sel.k === t.k && t.hint) { const b = $('bubble').querySelector(`button[data-h="${t.hint}"]`); if (b) { const r = b.getBoundingClientRect(); Hd.style.left = r.left + r.width / 2 + 'px'; Hd.style.top = r.top + r.height * 0.55 + 'px'; Hd.classList.add('show'); Ed.classList.remove('show'); return; } }
+  Hd.classList.remove('show');
+  const [x, y, ok] = project(_p.set(t.x, (t.h || 1) * 0.6, t.z));
+  if (ok && x > 10 && x < innerWidth - 10 && y > 60 && y < innerHeight - 60) { Ed.classList.remove('show'); return; }
+  const cx = innerWidth / 2, cy = innerHeight / 2; let dx = x - cx, dy = y - cy; if (!ok) { dx = -dx; dy = -dy; } const k = Math.min((innerWidth / 2 - 40) / Math.max(1, Math.abs(dx)), (innerHeight / 2 - 140) / Math.max(1, Math.abs(dy)));
+  Ed.style.left = cx + dx * k + 'px'; Ed.style.top = clamp(cy + dy * k, 250, innerHeight - 120) + 'px'; Ed.style.setProperty('--a', Math.atan2(dy, dx) + 'rad'); Ed.classList.add('show'); Ed.onclick = () => $('quest').onclick();
+}
+
+// ---------------- maps: the round minimap (turns with the camera) and the big village map (tap to walk there) ----------------
+const MAPC = document.createElement('canvas'); MAPC.width = 760; MAPC.height = 632; const MS = 4, mx = x => (x - BOUND.x0) * MS, mz = z => (z - BOUND.z0) * MS;
+function drawMapBase() {
+  const c = MAPC.getContext('2d'); c.fillStyle = '#7d9a4a'; c.fillRect(0, 0, MAPC.width, MAPC.height);
+  for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(${60 + rnd(0, 40) | 0},${100 + rnd(0, 40) | 0},40,0.25)`; c.fillRect(rnd(0, MAPC.width), rnd(0, MAPC.height), 6, 6); }
+  LAY.fields.forEach(([x, z], i) => { const p = S.plots[i], st = L.plotAction(p, now()); c.fillStyle = st === 'clear' ? '#6a8a3a' : st === 'plant' ? '#8a6040' : st === 'harvest' ? '#e0c050' : '#5aa040'; c.fillRect(mx(x - LAY.fieldW / 2), mz(z - LAY.fieldD / 2), LAY.fieldW * MS, LAY.fieldD * MS); c.strokeStyle = '#4a3a20'; c.lineWidth = 2; c.strokeRect(mx(x - LAY.fieldW / 2), mz(z - LAY.fieldD / 2), LAY.fieldW * MS, LAY.fieldD * MS); c.fillStyle = '#fff'; c.font = 'bold 22px sans-serif'; c.textAlign = 'center'; c.fillText(String(i + 1), mx(x), mz(z) + 8); });
+  c.lineCap = 'round'; c.lineJoin = 'round'; for (const r of ROADS) { c.strokeStyle = r.pakka ? '#5a5650' : '#c8a878'; c.lineWidth = r.w * MS; c.beginPath(); r.pts.forEach(([x, z], i) => i ? c.lineTo(mx(x), mz(z)) : c.moveTo(mx(x), mz(z))); c.stroke(); }
+  c.fillStyle = '#3a8ac8'; c.beginPath(); c.arc(mx(LAY.pond.x), mz(LAY.pond.z), LAY.pond.r * MS, 0, 7); c.fill();
+  c.fillStyle = '#b89a78'; for (const b of BLOCKED) if (b.why && /hut|house|home|shed|shop|temple|school|mandi|dairy|poultry|kirana|stall|garage/i.test(b.why)) c.fillRect(mx(b.x0), mz(b.z0), (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
+  c.fillStyle = '#d8b890'; for (const b of S.buildings) { const r = L.rectOf(b.id, b.x, b.z, b.rot); c.fillRect(mx(r.x0), mz(r.z0), (r.x1 - r.x0) * MS, (r.z1 - r.z0) * MS); }
+  c.font = '26px sans-serif'; c.textAlign = 'center'; for (const [k, ico] of [['house', '🏠'], ['well', '🪣'], ['temple', '🛕'], ['chaupal', '🌳'], ['stall', '🛒'], ['mandi', '⚖️'], ['dairy', '🐄'], ['dairyShop', '🥛'], ['poultry', '🐔'], ['tubewell', '💧'], ['wood', '🪓'], ['quarry', '⛏️'], ['jetty', '🎣'], ['cricket', '🏏'], ['school', '🏫'], ['garage', '🚜'], ['mango', '🥭'], ['gate', '🚩']]) { const o = LAY[k]; if (o) c.fillText(ico, mx(o.x), mz(o.z) + 9); }
+  G.mapStamp = G.t;
+}
+const MINI = $('mini2'), mctx = MINI.getContext('2d');
+function drawMini() {
+  if (!G.mapStamp || G.t - G.mapStamp > 6) drawMapBase();
+  const W = MINI.width = MINI.clientWidth * 2 || 220, c = mctx, f = veh || me, R = 34 * MS; c.save(); c.clearRect(0, 0, W, W); c.beginPath(); c.arc(W / 2, W / 2, W / 2, 0, 7); c.clip();
+  c.translate(W / 2, W / 2); c.rotate(camS.yaw - PI); c.scale(W / (2 * R), W / (2 * R)); c.drawImage(MAPC, -mx(f.x), -mz(f.z));
+  const dot = (x, z, col, r = 10) => { c.fillStyle = col; c.beginPath(); c.arc(mx(x) - mx(f.x), mz(z) - mz(f.z), r, 0, 7); c.fill(); };
+  for (const v of VEH) if (v !== veh) dot(v.x, v.z, '#e83a2a', 9); for (const v of npcs) dot(v.x, v.z, '#ffffff', 6);
+  const t = questTarget(); if (t) { dot(t.x, t.z, '#ffd21a', 16); c.strokeStyle = '#3a2410'; c.lineWidth = 4; c.stroke(); }
+  c.restore(); c.save(); c.translate(W / 2, W / 2); c.rotate(camS.yaw - PI - f.ry + PI); c.fillStyle = '#ffd21a'; c.strokeStyle = '#3a2410'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, -14); c.lineTo(10, 10); c.lineTo(0, 4); c.lineTo(-10, 10); c.closePath(); c.fill(); c.stroke(); c.restore();
+  if (t) { const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz); if (d > R / MS * 0.9) { const a = Math.atan2(dz, dx) + (camS.yaw - PI), rr = W / 2 - 12; c.fillStyle = '#ffd21a'; c.beginPath(); c.arc(W / 2 + Math.cos(a) * rr, W / 2 + Math.sin(a) * rr, 9, 0, 7); c.fill(); } }
+}
+function openMap() {
+  if (G.state !== 'play' || G.mini || build) return; drawMapBase();
+  openModal(`<h2>🗺️ ${S.name}</h2><p class="tip">Tap a place on the map and your farmer walks there.</p><canvas id="bigMap" width="760" height="632" style="width:100%;border-radius:12px;border:3px solid #3a2410;touch-action:none"></canvas><div class="row"><button class="btn small" id="cB">CLOSE</button></div>`);
+  const cv = $('bigMap'), c = cv.getContext('2d'); c.drawImage(MAPC, 0, 0); const f = veh || me;
+  c.fillStyle = '#ffd21a'; c.strokeStyle = '#3a2410'; c.lineWidth = 4; c.beginPath(); c.arc(mx(f.x), mz(f.z), 12, 0, 7); c.fill(); c.stroke();
+  const t = questTarget(); if (t) { c.font = '34px sans-serif'; c.textAlign = 'center'; c.fillText('⭐', mx(t.x), mz(t.z) - 14); }
+  cv.onclick = e => { const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * MAPC.width / MS + BOUND.x0, z = (e.clientY - r.top) / r.height * MAPC.height / MS + BOUND.z0; closeModal(); if (veh) { say(me, 'Get down from the vehicle first 🙂', 1.6); return; } let bx = x, bz = z; for (let i = 0; i < 30 && !walkable(bx, bz); i++) { const a = i * 2.4, rr = 1 + i * 0.4; bx = x + Math.cos(a) * rr; bz = z + Math.sin(a) * rr; } walkTo(bx, bz); sfx('pop'); };
+  $('cB').onclick = () => { sfx('pop'); closeModal(); };
 }
 
 // ---------------- the game loop ----------------
-function updateMe(dt) {
-  if (G.mini) { G.mini.update(dt); me.a.obj.position.set(me.x, me.y, me.z); me.a.obj.rotation.y = me.ry; return; }
-  updateJob(dt); me.update(dt);
-  if (!job || !job.go) {
-    if (me.moving) me.a.play(G.ev && G.ev.chasing ? 'shoo' : me.run ? 'run' : 'walk');
-    else if (me.cheer > 0) { me.cheer -= dt; me.a.play('cheer'); }
-    else if (me.laughT > 0) { me.laughT -= dt; me.a.play('laugh'); }
-    else me.a.play('idle');
-  }
-  me.a.update(dt);
-}
 function update(dt) {
   G.t += dt;
   if (G.state === 'play' || G.state === 'home') {
-    updateMe(dt); updateMoti(dt); updateStick(dt); updateVillagers(dt); updateAnimals(dt); updateMango(dt); updateChest(dt); updateEvent(dt); updatePeacock(dt);
-    if ((G.f2 = (G.f2 || 0) + 1) % 15 === 0) { updatePlots(false); if (G.state === 'play' && L.refreshOrders(S, now())) { questCard(); sfx('bell'); } questCard(); if (sel && sel.k.startsWith('plot') && G.f2 % 60 === 0) openBubble(sel); } else if (D.plots.some(V => V.pop < 1)) updatePlots(false);
-    if (tapMark.visible) { tapMark.userData.t -= dt; tapMark.scale.setScalar(1 + (0.8 - tapMark.userData.t) * 0.8); tapMark.material.opacity = Math.max(0, tapMark.userData.t); if (tapMark.userData.t <= 0) tapMark.visible = false; }
+    updateMe(dt); updateMoti(dt); updateVillagers(dt); updateAnimals(dt); updateVehicles(dt); updateMango(dt); updateEvent(dt);
+    if ((G.f2 = (G.f2 || 0) + 1) % 15 === 0) { updateFields(false); if (G.state === 'play' && L.refreshOrders(S, now())) { questCard(); sfx('bell'); } questCard(); if (sel && sel.k.startsWith('plot') && G.f2 % 60 === 0) openBubble(sel); }
+    if (G.state === 'play') { updateNear(); if (G.f2 % 3 === 0) drawMini(); }
+    if (tapMark.visible) { tapMark.userData.t -= dt; tapMark.scale.setScalar(1 + Math.max(0, 0.8 - tapMark.userData.t) * 0.8); tapMark.material.opacity = clamp(tapMark.userData.t, 0, 1); if (tapMark.userData.t <= 0 || (!me.path.length && !me.moving)) tapMark.visible = false; }
     updateSays(dt); placeBubble(); updateHand(dt);
   }
-  if (pondWater) pondWater.material.map.offset.set(G.t * 0.01, G.t * 0.007);
+  if (pondWater && pondWater.material.map) pondWater.material.map.offset.set(G.t * 0.01, G.t * 0.007);
   for (const f of flags) { const p = f.geometry.attributes.position; if (!f.userData.base) f.userData.base = p.array.slice(); const b = f.userData.base; for (let j = 0; j < p.count; j++) p.setZ(j, Math.sin(G.t * 5 - b[j * 3] * 3) * 0.12 * b[j * 3]); p.needsUpdate = true; }
   for (const g of G.grow) { g.t += dt / g.dur; const k = Math.min(1, g.t); g.m.scale.set(1, Math.max(0.02, k < 0.85 ? k / 0.85 : 1 + Math.sin((k - 0.85) / 0.15 * PI) * 0.06), 1); if (g.sc && Math.random() < dt * 8) puff(_p.set(g.x + rnd(-3, 3), rnd(0.3, 3), g.z + rnd(-3, 3)), 2, 0xe8d8b8, { size: 0.7, speed: 1.2, life: 0.8, grav: -0.4 }); if (k >= 1) { g.done = true; g.m.scale.set(1, 1, 1); if (g.sc) { scene.remove(g.sc); confetti(g.x, g.z, 40); sfx('fanfare', 0.05); } } }
   G.grow = G.grow.filter(g => !g.done);
   if (G.state === 'play' && !G.mini && Math.random() < dt * 0.2) sfx('chirp');
   saveT -= dt; if (saveT <= 0 && G.state === 'play') { saveT = 8; save(); }
 }
-function updatePeacock(dt) { if (!peacock) return; const U = peacock.userData, d = Math.hypot(me.x - peacock.position.x, me.z - peacock.position.z), dance = d < 8; U.k = damp(U.k || 0, dance ? 1 : 0, 3, dt); U.set(U.k); if (dance) { U.ry = (U.ry || 0) + dt * 0.8; if (!U.seen) { U.seen = 1; popText('🦚 The peacock dances for you!', _p.set(peacock.position.x, 2.4, peacock.position.z), '#7ad8ff', 20, 1.6); sfx('chirp'); } } else if (d > 14) U.seen = 0; peacock.rotation.y = U.ry || 0; }
 // ---------------- screens ----------------
 function setScreen(s) { $('home').classList.toggle('hidden', s !== 'home'); $('hud').classList.toggle('hidden', s !== 'hud'); }
 function refreshHome() { $('homeCoins').textContent = S.coins.toLocaleString(); $('homeName').innerHTML = `${S.name.toUpperCase()}<small>Level ${L.level(S)} · ${L.population(S)} villagers · ${S.done.length}/${QUESTS.length} missions</small>`; }
 function play() {
-  closeModal(); setScreen('hud'); G.state = 'play'; camS.x = me.x; camS.z = me.z - 1; camS.tx = camS.tz = null;
-  hudRes(); questCard(); musicBase = 'day'; music('day');
-  if (S.tutorial) { S.tutorial = 0; save(); const v = npcs.find(q => q.id === 'sarpanch'); setTimeout(() => { if (v) { v.x = me.x + 1.6; v.z = me.z - 2.2; v.stop(); v.spot = SPOTS.sarpanch[1]; v.t = 14; v.lookAtMe = 14; } openModal(`<div class="talk"><div class="face">👳</div><div><b>Sarpanch Ji</b> <span class="tip">Village Leader</span><p>Namaste, beta! Welcome to <b>${S.name}</b>! 🙏 Your grandfather's house is still here, but it needs love. The fields are wild and the well is broken.</p><p>Together we will make this the best village in the district! 💪</p><p class="tip">👆 <b>Tap</b> anything to do it · <b>drag</b> to look around · <b>pinch</b> to zoom · follow the yellow hand!</p></div></div><div class="row"><button class="btn green" id="cB">CHALO! LET'S GO!</button></div>`); $('cB').onclick = () => { sfx('pop'); closeModal(); }; sfx('talk', 0, { w: 'namaste', f0: 115, fk: 0.95 }); }, 700); }
+  closeModal(); setScreen('hud'); G.state = 'play'; camS.yaw = me.ry + PI; camS.dist = 7; camS.pitch = 0.36;
+  hudRes(); questCard(); musicBase = 'day'; music('day'); drawMapBase();
+  if (S.tutorial) { S.tutorial = 0; save(); const v = npcs.find(q => q.id === 'sarpanch'); setTimeout(() => { if (v) { v.x = me.x + 1.6; v.z = me.z - 2.2; v.stop(); v.t = 14; v.lookAtMe = 14; } openModal(`<div class="talk"><div class="face">👳</div><div><b>Sarpanch Ji</b> <span class="tip">Village Leader</span><p>Namaste, beta! Welcome home to <b>${S.name}</b>! 🙏 Your grandfather's house is still here, but it needs love. The fields are wild, the well is broken, and Ramu Kaka's tractor is waiting in the garage.</p><p>Together we will make this the best village in the district! 💪</p><p class="tip">🕹️ <b>Joystick</b> to walk (push it far to run) · <b>drag</b> the view to look around · <b>tap</b> a place to walk there · walk up to things and use the <b>buttons</b> on the right · tap the mission card to be taken there!</p></div></div><div class="row"><button class="btn green" id="cB">CHALO! LET'S GO!</button></div>`); $('cB').onclick = () => { sfx('pop'); closeModal(); }; sfx('talk', 0, { w: 'namaste', f0: 115, fk: 0.95 }); }, 700); }
 }
-function goHome() { closeModal(); endPlace(); endMini(); closeBubble(); G.state = 'home'; setScreen('home'); refreshHome(); music('title'); }
+function goHome() { closeModal(); endPlace(); endMini(); closeBubble(); if (veh) exitVeh(); G.state = 'home'; setScreen('home'); refreshHome(); music('title'); }
 $('playB').onclick = () => { Audio.resume(); sfx('pop'); play(); };
-$('newB').onclick = () => { sfx('pop'); openModal(`<h2>🌱 New Village?</h2><p>This starts again from the very beginning. Your current village (level ${L.level(S)}, ${S.buildings.length} buildings) will be lost.</p><div class="row"><button class="btn green" id="yB">START AGAIN</button><button class="btn small" id="cB">KEEP MY VILLAGE</button></div>`); $('yB').onclick = () => { sfx('pop'); S = L.newGame(); me.x = S.player.x; me.z = S.player.z; for (const [, m] of D.buildings) dyn.remove(m); D.buildings.clear(); for (const [, h] of herd) scene.remove(h.a.obj); herd.clear(); syncWorld(); save(); closeModal(); refreshHome(); }; $('cB').onclick = () => { sfx('pop'); closeModal(); }; };
+$('newB').onclick = () => { sfx('pop'); openModal(`<h2>🌱 New Village?</h2><p>This starts again from the very beginning. Your current village (level ${L.level(S)}, ${S.buildings.length} buildings) will be lost.</p><div class="row"><button class="btn green" id="yB">START AGAIN</button><button class="btn small" id="cB">KEEP MY VILLAGE</button></div>`); $('yB').onclick = () => { sfx('pop'); S = L.newGame(); me.x = S.player.x; me.z = S.player.z; me.ry = S.player.ry; for (const [, m] of D.buildings) dyn.remove(m); D.buildings.clear(); syncWorld(); save(); closeModal(); refreshHome(); }; $('cB').onclick = () => { sfx('pop'); closeModal(); }; };
 $('profB').onclick = () => { sfx('pop'); openProfile(); };
 $('setB').onclick = () => { sfx('pop'); settings(); };
+$('quitB').onclick = () => { sfx('pop'); endMini(); };
 onAdDone(() => { curMusic = ''; if (PF.set.music) music(G.state === 'home' ? 'title' : musicBase); });
 window.onAppPause = () => { if (G.state === 'play') save(); Music.stop(); curMusic = ''; Audio.suspend(); };
 window.onAppResume = () => { Audio.resume(); if (PF.set.music) music(G.state === 'home' ? 'title' : musicBase); };
-window.onBack = () => { if (modalOpen()) { closeModal(); for (const v of npcs) v.talking = false; return 'stay'; } if (G.mini) { endMini(); return 'stay'; } if (build) { endPlace(); return 'stay'; } if (sel) { closeBubble(); return 'stay'; } if (G.state === 'play') { save(); goHome(); return 'stay'; } return 'exit'; };
+window.onBack = () => { if (modalOpen()) { closeModal(); for (const v of npcs) v.talking = false; return 'stay'; } if (G.mini) { endMini(); return 'stay'; } if (build) { endPlace(); return 'stay'; } if (veh) { exitVeh(); return 'stay'; } if (sel) { closeBubble(); return 'stay'; } if (G.state === 'play') { save(); goHome(); return 'stay'; } return 'exit'; };
 document.addEventListener('pointerdown', () => { Audio.resume(); if (G.state === 'home') music('title'); }, { once: true });
 
 // ---------------- boot ----------------
 const t0 = performance.now();
-loadBin('nature.glb.pak', (a, b) => { if (b) $('loading').textContent = `🌾 Loading… ${Math.min(99, Math.round(a / b * 100))}%`; }).then(async buf => {
-  const N = (await new GLTFLoader().parseAsync(buf, '')).scene.getObjectByName('nature'); setKits(new THREE.Group(), N); P = {};
-  buildStatic(); relocateBuildings(); syncWorld(); setupTargets(); makePlayer(); makeVillagers(); rebuildGrid();
-  moti = new Mover(C.dog(), me.x + 2, me.z + 1.5, 6.5); moti.a.obj.scale.setScalar(1.55); moti.a.play('idle');
-  peacock = lambertize(M.peacock()); peacock.position.set(LAY.peacock.x, 0, LAY.peacock.z); scene.add(peacock);
-  chest = makeChest(); { const g = new THREE.Mesh(new THREE.SphereGeometry(0.7, 10, 6, 0, PI * 2, 0, PI / 2), new THREE.MeshLambertMaterial({ color: 0x7a5232 })); g.scale.y = 0.35; g.visible = false; scene.add(g); trea.mound = g; }
+const prog = {}; const showProg = () => { let a = 0, b = 0; for (const k in prog) { a += prog[k][0]; b += prog[k][1]; } if (b) $('loading').textContent = `🌾 Loading the village… ${Math.min(99, Math.round(a / b * 100))}%`; };
+const SIZES = { 'anims1.glb': 3.4e6, 'anims2.glb': 3e6 };
+const bin = n => loadBin('gaon/' + n + (n.endsWith('.glb') ? '.pak' : ''), (a, b) => { prog[n] = [a, b || SIZES[n] || 4e5]; showProg(); });
+const loadImg = src => new Promise(ok => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; });
+(async () => {
+  const [natBuf, , , , meta] = await Promise.all([loadBin('nature.glb.pak'), loadTextures('gaon/tex/'), H.loadHumans(bin), A.loadAnimals(bin), fetch('gaon/trees/trees.json').then(r => r.json())]);
+  const N = (await new GLTFLoader().parseAsync(natBuf, '')).scene.getObjectByName('nature'); setKits(new THREE.Group(), N);
+  const texs = {}; await Promise.all(Object.keys(meta).map(async k => { const im = await loadImg(`gaon/trees/${k}.webp`); if (!im) return; const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; t.anisotropy = 4; texs[k] = t; }));
+  buildVillage(); relocateBuildings(); makeFields(); makeVehicles(); setupTargets(); makePlayer(); syncWorld(); makeVillagers();
+  moti = new Walker(A.animal('dog'), me.x + 2, me.z + 1.5, 6.5); moti.a.play('idle');
+  plantTrees(texs, meta); rebuildGrid();
+  { const g = new THREE.Mesh(new THREE.SphereGeometry(0.7, 10, 6, 0, PI * 2, 0, PI / 2), texMat('soil', 0x9a7a5a)); g.scale.y = 0.35; g.visible = false; scene.add(g); trea.mound = g; }
   $('says').appendChild(ring);
   try { renderer.compile(scene, cam); } catch (e) { /* not needed */ }
   setScreen('home'); refreshHome(); $('loading').classList.add('hidden'); G.state = 'home';
@@ -880,6 +932,7 @@ loadBin('nature.glb.pak', (a, b) => { if (b) $('loading').textContent = `🌾 Lo
   setTimeout(() => $('studio').classList.add('gone'), Q.get('fast') ? 0 : Math.max(1200, 2800 - (performance.now() - t0)));
   startLoop({ update, camera, active: () => G.state === 'play', frozen: () => G.state === 'load' });
   if (Q.get('play')) play();
-}).catch(e => { $('loading').textContent = '⚠️ ' + e.message; console.error(e); });
+})().catch(e => { $('loading').textContent = '⚠️ ' + e.message; console.error(e); });
 window.__busy = () => !!job || jobs.length > 0; window.__S = () => S; window.__G = G; window.__L = L; window.__me = () => me; window.__tap = tap; window.__T = () => allTargets(); window.__open = k => { const t = allTargets().find(q => q.k === k); if (t) openBubble(t); return !!t; }; window.__camS = camS; window.__ev = k => startEvent(k); window.__fun = { startFishing, startCricket };
+window.__veh = () => ({ VEH, veh, enterVeh, exitVeh, setImpl, DRV, FIELDS }); window.__walk = walkTo; window.__qt = () => questTarget();
 window.__place = (id, x, z, rot = 0) => { startPlace(id); build.fx = x; build.fz = z; build.rot = rot; placeGhost(); };

@@ -26,6 +26,10 @@ for (const id of (process.argv[2] ? [process.argv[2]] : Object.keys(GAMES))) {
     if (pb) splitPeople(path.join(www, 'people.bin'), path.join(www, 'people'), C.keep, C.zipPeople);
     for (const f of [...(C.base || ['kit.glb', 'nature.glb']).filter(f => f.endsWith('.glb')), ...C.extra]) { fs.writeFileSync(path.join(www, f + '.pak'), zlib.gzipSync(fs.readFileSync(path.join(www, f)), { level: 9 })); fs.rmSync(path.join(www, f)); }
   }
+  if (id === 'gaon') {   // Apna Gaon's realistic assets: people, animals (gzipped), Poly Haven textures, tree pictures
+    const src = path.join(here, 'assets/gaon'), dst = path.join(www, 'gaon');
+    for (const sub of ['', 'tex', 'trees']) { fs.mkdirSync(path.join(dst, sub), { recursive: true }); for (const f of fs.readdirSync(path.join(src, sub))) { const from = path.join(src, sub, f); if (fs.statSync(from).isDirectory()) continue; if (f.endsWith('.glb')) fs.writeFileSync(path.join(dst, sub, f + '.pak'), zlib.gzipSync(fs.readFileSync(from), { level: 9 })); else fs.copyFileSync(from, path.join(dst, sub, f)); } }
+  }
   for (const m of C.music) fs.copyFileSync(path.join(here, 'assets/music', m + '.ogg'), path.join(www, 'music', m + '.ogg'));
   await esbuild.build({ entryPoints: [path.join(here, `src/${id}/main.js`)], bundle: true, minify: !process.env.DEV, format: 'iife', target: 'es2020', outfile: path.join(www, 'game.js'), logLevel: 'warning' });
   if (process.env.PROTECT) protect(path.join(www, 'game.js'));
