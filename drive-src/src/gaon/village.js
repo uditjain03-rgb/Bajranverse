@@ -13,7 +13,7 @@ export const BOUND = { x0: -128, x1: 128, z0: -116, z1: 84 };
 const F0 = [[-32, -72], [0, -72], [32, -72], [-32, -96], [0, -96], [32, -96]];
 export const LAY = {
   chaupal: { x: 0, z: 10 }, bigTree: { x: -3, z: 7 }, well: { x: 7, z: 3.5, at: [7, 6.2] },
-  temple: { x: -11, z: -44 }, gurudwara: { x: 11, z: -44 }, school: { x: -74, z: -44 }, peacock: { x: -104, z: -30 },
+  temple: { x: -11, z: -44 }, gurudwara: { x: 11, z: -44 }, school: { x: -74, z: -44 }, peacock: { x: -104, z: -46 },
   house: { x: -22, z: 19, door: [-22, 13.2] }, mango: { x: -35, z: 19, at: [-35, 22.6] },
   stall: { x: 9.5, z: 49, at: [5.6, 49] }, kirana: { x: -9.5, z: 49 }, dairyShop: { x: -9.5, z: 58, at: [-5.2, 58] },
   mandi: { x: -108, z: 62, at: [-108, 67.5] },

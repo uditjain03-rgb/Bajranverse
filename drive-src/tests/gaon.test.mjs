@@ -62,10 +62,10 @@ test('quests: progress from real events, rewards paid once, chain continues', ()
   assert.equal(L.event(s, 'reach', 'well').events.length, 0); const c = s.coins;
   const r = L.event(s, 'reach', 'house'); assert.equal(r.events[0].t, 'quest'); assert.equal(s.coins, c + QUESTS[0].reward.coins); assert.equal(L.quest(s).id, 'q2');
   L.event(s, 'reach', 'house'); assert.equal(s.coins, c + QUESTS[0].reward.coins, 'no second reward');
-  s.inv.wood = 10; s.inv.stone = 5; assert.ok(L.repair(s, 'house').ok); assert.equal(L.quest(s).id, 'q3'); assert.equal(L.repair(s, 'house').ok, false);
+  s.inv.wood = 10; s.inv.stone = 5; assert.ok(L.repair(s, 'house').ok); assert.equal(L.quest(s).id, 'd1'); assert.equal(L.repair(s, 'house').ok, false); assert.ok(L.restyle(s, 0, { wall: '#f7d36b' }, 0).ok); assert.equal(L.quest(s).id, 'q3');
   L.clearPlot(s, 0); assert.equal(L.quest(s).id, 'q4'); L.plant(s, 0, 'wheat', T0); assert.equal(L.quest(s).id, 'q5');
   L.water(s, 0, T0); L.harvest(s, 0, T0 + 60000); assert.equal(L.quest(s).id, 's1');
-  L.event(s, 'tractor'); assert.equal(L.quest(s).id, 'q6');
+  L.event(s, 'tractor'); assert.equal(L.quest(s).id, 'b1'); L.event(s, 'bike'); assert.equal(L.quest(s).id, 'q6');
 });
 test('fun: fish, mangoes, cricket runs count for their missions', () => {
   const s = L.newGame(5), fi = QUESTS.findIndex(q => q.id === 'f1'); s.done = QUESTS.slice(0, fi).map(q => q.id); s.q = { i: fi, n: 0, id: 'f1' };
@@ -98,4 +98,13 @@ test('styles: kept in the save, cleaned, paid for; shops earn coins to collect',
   const back = L.deserialize(L.serialize(s)); assert.deepEqual(back.buildings[0].style.extras, ['tank', 'lights']); assert.equal(back.buildings[0].style.evil, undefined);
   assert.equal(L.collectShop(s, b.uid, b.paidAt + 30000).ok, false); const c = s.coins; assert.ok(L.collectShop(s, b.uid, b.paidAt + 5 * 60000).ok); assert.equal(s.coins, c + 5 * BUILDINGS.dhaba.income);
   assert.ok(L.restyle(s, 0, { wall: '#9ed3f0' }, 0).ok); assert.equal(L.deserialize(L.serialize(s)).homeStyle.wall, '#9ed3f0');
+});
+test('khaad: gobar on a growing field halves the wait, only when growing', () => {
+  const s = L.newGame(5); s.plots[0] = { st: 'empty' }; s.coins = 500; assert.ok(L.plant(s, 0, 'wheat', T0).ok); assert.equal(L.fertilize(s, 0, T0).ok, false);
+  L.water(s, 0, T0); assert.equal(L.fertilize(s, 0, T0).ok, false, 'no gobar yet'); s.inv.gobar = 3;
+  const before = L.cropProgress(s.plots[0], T0); assert.ok(L.fertilize(s, 0, T0).ok); assert.ok(L.cropProgress(s.plots[0], T0) >= before + 0.49); assert.equal(L.count(s, 'gobar'), 1);
+});
+test('furniture: saved, cleaned, paid', () => {
+  const s = L.newGame(5); s.coins = 300; assert.ok(L.furnish(s, { bed: 'double', tv: 'led', '<b>': 'x' }, 200).ok); assert.equal(s.coins, 100);
+  assert.equal(L.furnish(s, { bed: 'charpai' }, 500).ok, false); const b = L.deserialize(L.serialize(s)); assert.deepEqual(b.furn, { bed: 'double', tv: 'led' });
 });

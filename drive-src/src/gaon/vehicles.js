@@ -69,6 +69,20 @@ export function drive(v, dt, gas, brake, steer) {
   for (const w of v.wheels) { w.w.rotation.x += d / w.r; if (w.piv) w.piv.rotation.y = v.steer * 0.45 * (w.rear ? -1 : 1); }
   if (v.reel) v.reel.rotation.x += dt * 3 * Math.min(1, Math.abs(v.speed) + (v.working ? 1 : 0));
   if (v.bulls) for (const b of v.bulls) { b.play(Math.abs(v.speed) > 0.2 ? 'walk' : 'idle'); b.update(dt * Math.max(0.6, Math.abs(v.speed) / 2)); }
+  if (v.kind === 'bike') v.body.rotation.z += (-v.steer * Math.min(1, Math.abs(v.speed) / 6) * 0.35 - v.body.rotation.z) * Math.min(1, dt * 6);
   v.obj.position.set(v.x, 0, v.z); v.obj.rotation.y = v.ry; v.body.position.y = Math.abs(v.speed) > 0.5 ? Math.sin(performance.now() / 60) * 0.015 : 0;
   return d;
+}
+// the motorbike (a classic 'Bullet'): front at +z; it leans into turns
+export function bike(col = 0x1a1a1e) {
+  const o = new THREE.Group(), body = new THREE.Group(); o.add(body); const chrome = { m: 0.9, r: 0.2 };
+  const wf = wheel(0.34, 0.12, false), wr = wheel(0.34, 0.14, false); wf.position.set(0, 0.34, 0.72); wr.position.set(0, 0.34, -0.68); body.add(wf, wr);
+  body.add(box(0.36, 0.3, 0.62, col, 0, 0.92, 0.18, { r: 0.25, m: 0.4 }));   // the tank
+  body.add(box(0.3, 0.1, 0.62, 0x3a2a1a, 0, 0.92, -0.38, { r: 0.9 }));   // the seat
+  body.add(box(0.34, 0.34, 0.5, 0x2a2a2e, 0, 0.58, -0.05, { m: 0.6 }), box(0.12, 0.12, 0.7, 0xc8c8cc, 0.2, 0.42, -0.45, chrome));   // engine, silencer
+  body.add(mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.75, 8), M(0xc8c8cc, chrome), 0, 0.82, 0.62, 0.35), mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.62, 8), M(0xc8c8cc, chrome), 0, 1.15, 0.5, 0, 0, PI / 2));   // fork, handlebar
+  body.add(mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.08, 14), M(0xfff6c8, { r: 0.2 }), 0, 1.02, 0.7, PI / 2));   // headlamp
+  body.add(box(0.2, 0.04, 0.5, col, 0, 0.72, 0.75), box(0.22, 0.04, 0.6, col, 0, 0.72, -0.72));   // mudguards
+  const seat = new THREE.Object3D(); seat.position.set(0, 1.0, -0.3); body.add(seat);
+  return { obj: o, body, wheels: [{ w: wf, r: 0.34 }, { w: wr, r: 0.34 }], seat, kind: 'bike', len: 2.1, wid: 0.9, max: 12, acc: 6, turn: 1.9 };
 }

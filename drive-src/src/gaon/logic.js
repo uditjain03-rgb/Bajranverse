@@ -71,6 +71,11 @@ export function repair(s, what) {
 export function cropProgress(p, now) { if (p.st !== 'planted' || !p.wateredAt) return 0; return Math.min(1, Math.max(0, (now - p.wateredAt) / (CROPS[p.crop].grow * 1000))); }
 export function cropStage(p, now) { if (p.st !== 'planted') return -1; const k = cropProgress(p, now); return k >= 1 ? 3 : k >= 0.6 ? 2 : k >= 0.25 ? 1 : 0; }   // 0 seedling … 3 ready
 export function plotAction(p, now) { if (p.st === 'weeds') return 'clear'; if (p.st === 'empty') return 'plant'; if (!p.wateredAt) return 'water'; return cropProgress(p, now) >= 1 ? 'harvest' : 'growing'; }
+// khaad: 2 gobar on a growing field brings the harvest half-way closer
+export function fertilize(s, i, now) {
+  const p = s.plots[i]; if (!p || plotAction(p, now) !== 'growing') return fail('Only a growing field needs khaad'); if (count(s, 'gobar') < 2) return fail('Need 2 💩 gobar');
+  const left = CROPS[p.crop].grow * 1000 - (now - p.wateredAt); s.inv.gobar -= 2; p.wateredAt -= Math.round(left / 2); const out = res(); addXp(s, 4, out); emit(s, 'khaad', null, 1, out); return out;
+}
 export function clearPlot(s, i) {
   const p = s.plots[i]; if (!p || p.st !== 'weeds') return fail('This plot is already clear');
   const out = res(); s.plots[i] = { st: 'empty' }; give(s, 'wood', 1, out); give(s, 'stone', 1, out); addXp(s, 8, out); emit(s, 'clear', null, 1, out); return out;
@@ -193,6 +198,9 @@ export function cleanStyle(st) {
 // shops earn while you play: each shop's income every minute, up to 30 minutes waiting; tap the shop to collect
 export function shopCoins(s, b, now) { const B = BUILDINGS[b.id]; if (!B || !B.income) return 0; const t0 = okInt(b.paidAt) || now; return Math.min(30, Math.floor((now - t0) / 60000)) * B.income; }
 export function collectShop(s, uid, now) { const b = s.buildings.find(q => q.uid === uid); if (!b) return fail('No such shop'); const n = shopCoins(s, b, now); if (!b.paidAt) { b.paidAt = now; return fail('Just opened. Come back in a minute!'); } if (n <= 0) return fail('Nothing to collect yet ⏳'); b.paidAt = now; const out = res(); give(s, 'coins', n, out); addXp(s, 2, out); out.got = n; emit(s, 'shopcoins', null, 1, out); return out; }
+// furniture inside your home: { slot: choice } (only short strings); pays only when there is enough
+export function cleanFurn(f) { if (!f || typeof f !== 'object') return null; const o = {}; for (const k of Object.keys(f).slice(0, 16)) if (/^[a-z]{1,10}$/.test(k) && typeof f[k] === 'string' && f[k].length <= 12) o[k] = f[k]; return o; }
+export function furnish(s, furn, cost) { cost = okInt(cost); if (s.coins < cost) return fail(`Need 🪙${cost}`); const f = cleanFurn(furn); if (!f) return fail('Nothing to change'); s.furn = f; s.coins -= cost; const out = res(); addXp(s, Math.max(2, Math.round(cost / 20)), out); emit(s, 'decorate', null, 1, out); return out; }
 export function restyle(s, uid, style, cost) {
   cost = okInt(cost); if (s.coins < cost) return fail(`Need 🪙${cost}`); const st = cleanStyle(style); if (!st) return fail('Nothing to change');
   if (uid) { const b = s.buildings.find(q => q.uid === uid); if (!b) return fail('No such building'); b.style = st; } else s.homeStyle = st;
@@ -209,7 +217,7 @@ export function deserialize(json) {
   if (Array.isArray(d.plots)) s.plots = s.plots.map((p, i) => { const q = d.plots[i]; if (!q || typeof q !== 'object') return p; if (q.st === 'empty') return { st: 'empty' }; if (q.st === 'planted' && CROPS[q.crop]) return { st: 'planted', crop: q.crop, plantedAt: okInt(q.plantedAt), wateredAt: okInt(q.wateredAt) }; return { st: 'weeds' }; });
   if (Array.isArray(d.animals)) s.animals = d.animals.filter(a => a && ANIMALS[a.kind]).slice(0, PEN_SIZE).map(a => ({ uid: okInt(a.uid, 1), kind: a.kind, fedAt: okInt(a.fedAt) }));
   if (Array.isArray(d.buildings)) s.buildings = d.buildings.filter(b => b && BUILDINGS[b.id] && Number.isFinite(b.x) && Number.isFinite(b.z)).map(b => { const o = { uid: okInt(b.uid, 1), id: b.id, x: b.x, z: b.z, rot: okInt(b.rot) % 4 }; if (okInt(b.paidAt)) o.paidAt = okInt(b.paidAt); const st = cleanStyle(b.style); if (st) o.style = st; return o; });
-  { const st = cleanStyle(d.homeStyle); if (st) s.homeStyle = st; }
+  { const st = cleanStyle(d.homeStyle); if (st) s.homeStyle = st; const f = cleanFurn(d.furn); if (f) s.furn = f; }
   if (Array.isArray(d.orders)) s.orders = d.orders.filter(o => o && ITEMS[o.item] && o.npc).slice(0, MAX_ORDERS).map(o => ({ uid: okInt(o.uid, 1), npc: String(o.npc), item: o.item, n: Math.max(1, okInt(o.n, 1)), reward: okInt(o.reward, 10), text: String(o.text || '') }));
   s.nextOrderAt = okInt(d.nextOrderAt);
   if (Array.isArray(d.done)) s.done = d.done.filter(id => QUESTS.some(q => q.id === id));

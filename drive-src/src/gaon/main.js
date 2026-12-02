@@ -20,13 +20,14 @@ import * as C from './chars.js';
 import * as H from './humans.js';
 import * as A from './animals.js';
 import * as V from './vehicles.js';
-import { LAY, ROADS, BLOCKED, BOUND, around, markGrid, findPath, walkable, terrain, roadMesh, loadTextures, texMat, mudHut, brickHouse, charpai, haystack, strawStack, pole, tinShed, treeLayer, blobs, setSeed } from './village.js';
+import { makeBuilding, randomStyle, cleanStyle, KINDS as HK, signMat, WALLS, TRIMS, OPTS } from './houses.js';
+import { LAY, ROADS, PLOTS, TAKEN, BLOCKED, BOUND, around, markGrid, findPath, walkable, terrain, roadMesh, loadTextures, texMat, mudHut, brickHouse, charpai, haystack, strawStack, pole, tinShed, treeLayer, blobs, setSeed } from './village.js';
 
 flatBend(); setVertexLit(false);
 const PF = makePrefs('apnagaon_v1', { game: null, set: { sound: true, music: true, vib: true, hi: true } });
 let S = L.deserialize(PF.game);
 setQuality(PF.set.hi ? 2 : 0); Audio.setMuted(!PF.set.sound);
-Music.config({ title: 'bv_title', day: 'carefree', day2: 'riley', chill: 'riley', chaos: 'merry_go', duck: 'merry_go', parade: 'merry_go', win: 'bv_win' }, { bv_title: 0.9, carefree: 0.6, riley: 0.55, merry_go: 0.6, bv_win: 0.9 });
+Music.config({ title: 'gaon_title', day: 'gaon_day', day2: 'gaon_day2', chill: 'gaon_chill', chaos: 'gaon_mela', duck: 'gaon_mela', parade: 'gaon_mela', mela: 'gaon_mela', win: 'bv_win' }, { gaon_title: 0.85, gaon_day: 0.6, gaon_day2: 0.6, gaon_chill: 0.5, gaon_mela: 0.75, bv_win: 0.85 });
 let curMusic = '', musicBase = 'day';
 const music = n => { if (!PF.set.music || !n) { Music.stop(); curMusic = ''; return; } Audio.resume(); if (n === curMusic) return; curMusic = n; Music.play(n); };
 const sfx = (n, d, a) => { if (PF.set.sound) Audio.sfx(n, d, a); };
@@ -64,6 +65,7 @@ function groundY(x, z) {
   for (const [fx, fz] of LAY.fields) { const w = LAY.fieldW / 2, d = LAY.fieldD / 2, ax = Math.abs(x - fx), az = Math.abs(z - fz); if (ax < w + 0.8 && az < d + 0.8 && (ax > w || az > d)) return 0.3; }
   return 0;
 }
+const onPlot = (x, z, m = 1) => PLOTS.some(P => Math.abs(x - P.x) < P.w / 2 + m && Math.abs(z - P.z) < P.d / 2 + m);
 const freeAt = (x, z, m) => !BLOCKED.some(b => x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m);
 const freeRect = (x, z, w, d, m = 0.3) => !BLOCKED.some(b => x + w / 2 + m > b.x0 && x - w / 2 - m < b.x1 && z + d / 2 + m > b.z0 && z - d / 2 - m < b.z1);
 function buildVillage() {
@@ -72,63 +74,73 @@ function buildVillage() {
   for (const r of ROADS) world.add(roadMesh(r, r.pakka ? 0.04 : 0.03));
   // the chaupal: a stone platform round the big old tree, charpais, the temple and the well
   { const c = LAY.chaupal, pl = new THREE.Mesh(new THREE.CylinderGeometry(8, 8.3, 0.25, 32), texMat('stone', 0xd8d0c0)); pl.position.set(c.x, 0.12, c.z); pl.receiveShadow = true; world.add(pl); const ch = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 0.7, 24), texMat('stone', 0xc8b8a0)); ch.position.set(LAY.bigTree.x, 0.35, LAY.bigTree.z); ch.castShadow = ch.receiveShadow = true; world.add(ch); colliders.push({ x: LAY.bigTree.x, z: LAY.bigTree.z, r: 3.2 }); treeAt('jacaranda_tree', LAY.bigTree.x, LAY.bigTree.z, 0.85, false); }
-  for (const [x, z, r] of [[-1, 3.5, 0.2], [3.5, -3, 1.4], [-12, 6, 0.5]]) put(charpai(), x, z, r);
-  put(lambertize(M.shrine()), LAY.temple.x, LAY.temple.z, 0, around(LAY.temple.x, LAY.temple.z, 3, 3)).scale.setScalar(1.5);
-  // houses along the lanes: mud huts and pakka houses facing the lane, with charpais, haystacks and tethered animals
-  let n = 0;
-  for (const r of ROADS) { if (r.pakka) continue; for (let i = 0; i < r.pts.length - 1; i++) { const [a, b] = [r.pts[i], r.pts[i + 1]], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L2, dz = (b[1] - a[1]) / L2; for (let t = 6; t < L2 - 4; t += rnd(9, 13)) for (const sd of [-1, 1]) {
-    const x0 = a[0] + dx * t, z0 = a[1] + dz * t, nx = -dz * sd, nz = dx * sd, pakka = Math.random() < 0.3, h = pakka ? brickHouse() : mudHut(), [w, d] = h.userData.size, off = r.w / 2 + d / 2 + 1.2, x = x0 + nx * off, z = z0 + nz * off;
-    const ry = Math.atan2(-nx, -nz), [fw, fd] = rot(w, d, ry);
-    if (Math.abs(x) > 88 || z < -74 || z > 60 || !freeRect(x, z, fw, fd, 0.4)) continue; put(h, x, z, ry); const [cw, cd] = rot(w - 1, d - 1.2, ry); colliders.push(around(x, z, cw, cd)); BLOCKED.push(around(x, z, w + 2, d + 2, "A villager's home")); n++;
-    const fx = x - nx * (d / 2 + 1.0), fz = z - nz * (d / 2 + 1.0), tx = dz * sd, tz = -dx * sd;
-    if (Math.random() < 0.35) put(charpai(), fx + tx * (w * 0.3), fz + tz * (w * 0.3), ry + 0.2);
-    if (Math.random() < 0.3) { const hx = x + tx * (w / 2 + 1.8), hz = z + tz * (w / 2 + 1.8); if (freeAt(hx, hz, 1.5)) { put(haystack(rnd(0.7, 1)), hx, hz, 0, { x: hx, z: hz, r: 1.2 }); BLOCKED.push(around(hx, hz, 3, 3, 'A haystack')); } }
-    if (Math.random() < 0.25) decorCows.push([x - tx * (w / 2 + 1.6), z - tz * (w / 2 + 1.6), ry]);
-  } } }
-  BLOCKED.push(around(LAY.garage.cart[0] + 4, LAY.garage.cart[1], 6, 7, 'The bullock cart'), around(0, 26, 6, 6, 'The path'));
-  // the abadi: the old village is a crowd of homes round the chaupal, with narrow gaps between them
-  for (let gx = -56; gx <= 56; gx += 8.5) for (let gz = -30; gz <= 60; gz += 8.5) {
-    const x = gx + rnd(-1.5, 1.5), z = gz + rnd(-1.5, 1.5), dc = Math.hypot(x * 0.8, (z - 14) * 1.1); if (dc > 52 || Math.random() < 0.25) continue;
-    const pakka = Math.random() < 0.35, h = pakka ? brickHouse() : mudHut(), [w, d] = h.userData.size, ry = pick([0, PI / 2, PI, -PI / 2]), [fw, fd] = rot(w, d, ry);
-    if (!freeRect(x, z, fw + 1.6, fd + 1.6, 0.4)) continue;
-    put(h, x, z, ry); const [cw, cd] = rot(w - 1, d - 1.2, ry); colliders.push(around(x, z, cw, cd)); BLOCKED.push(around(x, z, fw + 1.4, fd + 1.4, "A villager's home")); n++;
-    const fx = x + Math.sin(ry) * (d / 2 + 1.1), fz = z + Math.cos(ry) * (d / 2 + 1.1);
-    if (Math.random() < 0.3 && freeAt(fx, fz, 0.6)) put(charpai(), fx, fz, ry + PI / 2 + rnd(-0.3, 0.3));
-    if (Math.random() < 0.15) { const hx = x - Math.sin(ry) * (d / 2 + 2), hz = z - Math.cos(ry) * (d / 2 + 2); if (freeAt(hx, hz, 1.5)) { put(haystack(rnd(0.6, 0.9)), hx, hz, 0, { x: hx, z: hz, r: 1.1 }); BLOCKED.push(around(hx, hz, 3, 3, 'A haystack')); } }
-  }
-  console.log('houses', n);
+  for (const [x, z, r] of [[-1, 13.5, 0.2], [3.5, 7, 1.4], [-8, 16, 0.5]]) put(charpai(), x, z, r);
+  { const t = put(lambertize(M.shrine()), LAY.temple.x, LAY.temple.z, 0, around(LAY.temple.x, LAY.temple.z, 6, 6)); t.scale.setScalar(2.6); const st = new THREE.Mesh(new THREE.BoxGeometry(9, 0.5, 9), texMat('stone', 0xe8e0d0)); st.position.set(LAY.temple.x, 0.25, LAY.temple.z); world.add(st); }
+  { const g0 = LAY.gurudwara, g = new THREE.Group(), wm = texMat('plaster', 0xffffff), gold = new THREE.MeshStandardMaterial({ color: 0xffc040, metalness: 0.6, roughness: 0.3, emissive: 0x8a5a00 });
+    const B = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); };
+    B(9, 0.5, 9, texMat('stone', 0xe8e0d0), 0, 0.25, 0); B(7, 4.5, 7, wm, 0, 2.75, 0); B(7.4, 0.3, 7.4, texMat('plaster', 0xf4e8c0), 0, 5.1, 0);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(2.2, 24, 14, 0, PI * 2, 0, PI * 0.62), gold); dome.position.set(0, 5.2, 0); g.add(dome); const tip = new THREE.Mesh(new THREE.ConeGeometry(0.25, 1.4, 10), gold); tip.position.set(0, 8.1, 0); g.add(tip);
+    for (const [x, z] of [[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]]) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 8, 0, PI * 2, 0, PI / 2), gold); d.position.set(x, 5.25, z); g.add(d); }
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.6), new THREE.MeshLambertMaterial({ color: 0x3a6ab0 })); door.position.set(0, 1.8, 3.51); g.add(door);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 12, 8), new THREE.MeshLambertMaterial({ color: 0xff8a1a })); pole.position.set(4.4, 6, 4.4); g.add(pole);
+    const fl = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(1.8, -0.6), new THREE.Vector2(0, -1.2)])), new THREE.MeshLambertMaterial({ color: 0xff8a1a, side: THREE.DoubleSide })); fl.position.set(4.45, 11.8, 4.4); g.add(fl);
+    g.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } }); put(g, g0.x, g0.z, PI, around(g0.x, g0.z, 7.6, 7.6)); }
+  // the village's own houses stand on most plots; the rest are 'khaali plots' with a board, ready for you to build
+  let n = 0; const vr = () => rnd(0, 1), FREE = new Set(['h21', 'h26', 'h36', 'h37', 'h45', 'h16', 'h8', 'h53', 's1', 's2', 's3', 's4', 's8', 'b1', 'b2', 'b3', 'b4']);
+  TAKEN.add('h31'); TAKEN.add('h32');   // your home and the mango garden
+  PLOTS.forEach((P, k) => {
+    if (TAKEN.has(P.id) || P.kind !== 'home') return; const free = FREE.has(P.id) || (k * 37 + 11) % 100 < 30; if (free) return;
+    TAKEN.add(P.id); const u = vr(), kind = u < 0.22 ? 'mud_house' : u < 0.6 ? 'brick_house' : u < 0.92 ? 'kothi' : 'haveli', h = makeBuilding(kind, randomStyle(kind, vr)), ry = -P.rot * PI / 2, [w, d] = h.userData.size;
+    put(h, P.x, P.z, ry); const [cw, cd] = rot(w, d, ry); colliders.push(around(P.x, P.z, cw - 0.2, cd - 0.2)); n++;
+    const fx = P.x + Math.sin(ry) * (d / 2 + 1.6), fz = P.z + Math.cos(ry) * (d / 2 + 1.6), tx = Math.cos(ry), tz = -Math.sin(ry);
+    if (vr() < 0.4) put(charpai(), fx + tx * 3, fz + tz * 3, ry + PI / 2 + rnd(-0.3, 0.3));
+    if (vr() < 0.25) decorCows.push([fx - tx * 3.5, fz - tz * 3.5, ry + PI / 2]);
+  });
+  for (const P of PLOTS) if (TAKEN.has(P.id)) BLOCKED.push(around(P.x, P.z, P.w, P.d, P.kind === 'home' ? "A villager's home" : 'Taken'));
+  // the khaali plots: four pegs with a rope and a board
+  for (const P of PLOTS) { if (TAKEN.has(P.id)) continue; const g = new THREE.Group(), pm = texMat('wood', 0xb08050), hw = P.w / 2 - 0.6, hd = P.d / 2 - 0.6;
+    for (const [x, z] of [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]]) { const p2 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.7, 6), pm); p2.position.set(x, 0.35, z); g.add(p2); }
+    const rope = new THREE.LineBasicMaterial({ color: 0xf4e8c0 }); g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => new THREE.Vector3(x, 0.6, z))), rope));
+    const bd = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.9), signMat('KHAALI PLOT', `प्लॉट ${P.id.toUpperCase()}`, '#c8402a')); bd.position.set(0, 1.4, hd + 0.4); const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.4, 6), pm); post.position.set(0, 0.7, hd + 0.38); g.add(bd, post);
+    put(g, P.x, P.z, -P.rot * PI / 2); P.sign = g; }
+  console.log('houses', n, 'free plots', PLOTS.filter(P => !TAKEN.has(P.id)).length);
   // the player's ancestral house, the well (built in syncWorld), the mango tree
-  colliders.push(around(LAY.house.x, LAY.house.z - 1, 13.6, 9.6), around(LAY.well.x, LAY.well.z, 2.6, 2.6));
+  colliders.push(around(LAY.house.x, LAY.house.z, 10.4, 8.4), around(LAY.well.x, LAY.well.z, 2.6, 2.6));
   treeAt('island_tree_02', LAY.mango.x, LAY.mango.z, 1.7);
   for (let i = 0; i < 14; i++) { const a = i / 14 * PI * 2, r = rnd(2.2, 3.4), m = lambertize(M.mango()); m.scale.setScalar(1.6); m.position.set(LAY.mango.x + Math.cos(a) * r, rnd(3.2, 4.6), LAY.mango.z + Math.sin(a) * r * 0.7); scene.add(m); mangoFruit.push(m); }
   // the market: Mohan's stall, the kirana, the mandi sheds with grain sacks
-  put(lambertize(M.stall()), LAY.stall.x, LAY.stall.z, PI, around(LAY.stall.x, LAY.stall.z, 3.8, 1.8));
-  put(lambertize(M.kirana()), LAY.kirana.x, LAY.kirana.z, PI, around(LAY.kirana.x, LAY.kirana.z, 6, 5));
+  put(lambertize(M.stall()), LAY.stall.x, LAY.stall.z, PI / 2, around(LAY.stall.x, LAY.stall.z, 1.8, 3.8));
+  put(makeBuilding('kirana', randomStyle('kirana', () => 0.15)), LAY.kirana.x, LAY.kirana.z, PI / 2, around(LAY.kirana.x, LAY.kirana.z, 7, 7));
   { const m = LAY.mandi; put(tinShed(16, 8, 3.4, 0x8a9aa8), m.x, m.z, 0); roof(16, 8, 3.4, m.x, m.z); for (let i = 0; i < 18; i++) { const s = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.5, 4, 8), texMat('thatch', 0xe8dcc0)); s.rotation.z = PI / 2; s.position.set(m.x - 6 + (i % 6) * 1.3, 0.35 + Math.floor(i / 6) * 0.55, m.z - 1.5 + (Math.floor(i / 6) % 2) * 0.3); s.castShadow = true; world.add(s); } colliders.push(around(m.x - 2.6, m.z - 1.4, 8, 2)); const sg = M.sign('KRISHI MANDI', 6, 1.2, '#1a6a2a', '#fff', 'कृषि मंडी'); sg.position.set(m.x, 4.2, m.z + 4.2); world.add(sg); }
   // the dairy farm: a tin shed with troughs; the poultry farm: a long shed with wire walls
   { const d = LAY.dairy; put(tinShed(d.w, d.d, 3.3, 0x9aa4ac), d.x, d.z, 0); roof(d.w, d.d, 3.3, d.x, d.z); { const tr2 = new THREE.Mesh(new THREE.BoxGeometry(d.w - 2, 0.5, 0.8), texMat('stone', 0xb8b0a0)); tr2.position.set(d.x, 0.25, d.z - d.d / 2 + 1); tr2.castShadow = tr2.receiveShadow = true; world.add(tr2); } put(strawStack(4, 2.5), d.x + d.w / 2 + 3, d.z - 3, 0, around(d.x + d.w / 2 + 3, d.z - 3, 4, 2.5)); colliders.push(around(d.x, d.z - d.d / 2 + 1, d.w - 2, 0.9)); for (const sx of [-1, 1]) colliders.push(around(d.x + sx * (d.w / 2), d.z, 0.4, d.d)); const sg = M.sign('DUDH DAIRY', 4.4, 1, '#ffffff', '#1a4a9a', 'दूध डेयरी'); sg.position.set(d.x, 3.9, d.z + d.d / 2 + 0.7); world.add(sg); }
   { const p = LAY.poultry; put(tinShed(p.w, p.d, 2.6, 0xa8b0b8), p.x, p.z, 0); roof(p.w, p.d, 2.6, p.x, p.z); const wall = new THREE.Mesh(new THREE.BoxGeometry(p.w, 0.7, 0.2), texMat('brick', 0xffffff)); for (const sz of [-1, 1]) { const w2 = wall.clone(); w2.position.set(p.x, 0.35, p.z + sz * p.d / 2); w2.castShadow = w2.receiveShadow = true; world.add(w2); } for (let i = 0; i <= p.w; i += 0.3) for (const sz of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.7, 0.02), texMat('stone', 0x9a9a9a)); b.position.set(p.x - p.w / 2 + i, 1.55, p.z + sz * p.d / 2); world.add(b); } colliders.push(around(p.x, p.z, p.w + 0.4, p.d + 0.4)); const sg = M.sign('POULTRY FARM', 4.4, 1, '#ffd23f', '#3a2410'); sg.position.set(p.x, 3.3, p.z + p.d / 2 + 0.6); world.add(sg); }
   // the dairy collection centre (where milk sells best)
-  { const b = brickHouse({ w: 7, d: 5.5 }); put(b, LAY.dairyShop.x, LAY.dairyShop.z, PI, around(LAY.dairyShop.x, LAY.dairyShop.z, 7, 5.5)); const sg = M.sign('MILK COLLECTION', 4.6, 0.9, '#1a4a9a', '#fff'); sg.position.set(LAY.dairyShop.x, 4.4, LAY.dairyShop.z + 3.2); world.add(sg); }
+  put(makeBuilding('milk', randomStyle('milk', () => 0.6)), LAY.dairyShop.x, LAY.dairyShop.z, PI / 2, around(LAY.dairyShop.x, LAY.dairyShop.z, 7.4, 7.4));
   // the pond with ghat steps and a jetty; buffaloes wallow in it
   { const pd = put(lambertize(M.pond(LAY.pond.r)), LAY.pond.x, LAY.pond.z, 0, { x: LAY.pond.x, z: LAY.pond.z, r: LAY.pond.r - 0.3 }); pondWater = pd.userData.water; put(lambertize(M.jetty()), LAY.jetty.x, LAY.jetty.z); }
   // the tube-well (a small pump house) and the water channel along the fields
-  { const t = LAY.tubewell, h = brickHouse({ w: 4, d: 3.5 }); put(h, t.x, t.z, 0, around(t.x, t.z, 4.5, 4)); const ch = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.25, 10), texMat('stone', 0xb8b0a0)); ch.position.set(t.x, 0.12, t.z - 7); ch.receiveShadow = true; world.add(ch); waterJet = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 0.8, 8), new THREE.MeshLambertMaterial({ color: 0x9ad8ff, transparent: true, opacity: 0.8 })); waterJet.position.set(t.x, 0.6, t.z - 2.2); waterJet.rotation.x = 1.2; waterJet.visible = false; scene.add(waterJet); }
+  { const t = LAY.tubewell, h = brickHouse({ w: 4, d: 3.5 }); put(h, t.x, t.z, 0, around(t.x, t.z, 4.5, 4)); const ch = new THREE.Mesh(new THREE.BoxGeometry(9, 0.25, 0.8), texMat('stone', 0xb8b0a0)); ch.position.set(t.x - 6.5, 0.12, t.z); ch.receiveShadow = true; world.add(ch); waterJet = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 0.8, 8), new THREE.MeshLambertMaterial({ color: 0x9ad8ff, transparent: true, opacity: 0.8 })); waterJet.position.set(t.x, 0.6, t.z - 2.2); waterJet.rotation.x = 1.2; waterJet.visible = false; scene.add(waterJet); }
   // fields: raised mud bunds round each field, a scarecrow in some
   LAY.fields.forEach(([x, z], i) => { const w = LAY.fieldW, d = LAY.fieldD, bm = texMat('dirt', 0xb89870); for (const [bx, bz, bw, bd] of [[x, z - d / 2 - 0.4, w + 1.6, 0.8], [x, z + d / 2 + 0.4, w + 1.6, 0.8], [x - w / 2 - 0.4, z, 0.8, d], [x + w / 2 + 0.4, z, 0.8, d]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.35, bd), bm); b.position.set(bx, 0.12, bz); b.receiveShadow = true; world.add(b); } if (i % 2 === 0) { const sc = C.villager({ top: 0x6a6a8a, topLen: 'shirt', bottom: 'pyjama', bot: 0x4a3a2a, hat: 'topi', hatCol: 0xf4f0e8 }); const g = sc.obj; g.position.set(x + w / 2 - 2, 0.6, z - d / 2 + 2); sc.set && 0; sc.update(0.1); g.traverse(q => { if (q.isMesh) q.castShadow = true; }); world.add(g); const st = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.2, 5), texMat('wood', 0x8a6a4a)); st.position.set(x + w / 2 - 2, 0.3, z - d / 2 + 2); world.add(st); } });
+  // the canal (nehar) with stone banks and three little bridges; you can only cross on a bridge
+  { const z = LAY.canal.z, wat = new THREE.Mesh(new THREE.PlaneGeometry(256, 2.6), new THREE.MeshLambertMaterial({ color: 0x4a9ad0, transparent: true, opacity: 0.9 })); wat.rotation.x = -PI / 2; wat.position.set(0, 0.06, z); world.add(wat);
+    for (const sz of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(256, 0.35, 0.5), texMat('stone', 0xc8c0b0)); b.position.set(0, 0.17, z + sz * 1.5); world.add(b); }
+    const gaps = [0, -60, 60]; let x0 = BOUND.x0; for (const gx of [...gaps].sort((a, b) => a - b)) { colliders.push({ x0, x1: gx - 2.6, z0: z - 1.6, z1: z + 1.6 }); x0 = gx + 2.6; const br = new THREE.Mesh(new THREE.BoxGeometry(5, 0.3, 4.4), texMat('stone', 0xd8d0c0)); br.position.set(gx, 0.3, z); world.add(br); for (const sx of [-1, 1]) { const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.6, 4.4), texMat('plaster', 0xf4f0e8)); r2.position.set(gx + sx * 2.4, 0.7, z); world.add(r2); } } colliders.push({ x0, x1: BOUND.x1, z0: z - 1.6, z1: z + 1.6 }); }
+  // the tree school: Masterji teaches under a neem tree until you build a real school
+  { const s0 = LAY.school; treeAt('island_tree_01', s0.x, s0.z - 3, 1.6); const bb = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.4, 0.1), new THREE.MeshLambertMaterial({ color: 0x1a3a2a })); bb.position.set(s0.x, 1.5, s0.z - 5.5); world.add(bb); for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2.4), new THREE.MeshLambertMaterial({ color: [0xd84a2a, 0x2a8ad8, 0xe8b020, 0x3a9a4a][i] })); m.rotation.x = -PI / 2; m.position.set(s0.x - 2.4 + i * 1.6, 0.03, s0.z - 1); world.add(m); } }
   // the wood pile and the quarry, the school, the machine shed and the village gate on the pakka road
   put(lambertize(M.woodPile()), LAY.wood.x, LAY.wood.z, 0, around(LAY.wood.x, LAY.wood.z, 4, 2.6)); put(lambertize(M.quarry()), LAY.quarry.x, LAY.quarry.z, 0, around(LAY.quarry.x, LAY.quarry.z, 8, 5.5));
-  put(lambertize(M.school()), LAY.school.x, LAY.school.z, PI, around(LAY.school.x, LAY.school.z, 10, 8));
   put(tinShed(12, 9, 3.6, 0x7a8a9a), LAY.garage.x, LAY.garage.z, 0); roof(12, 9, 3.6, LAY.garage.x, LAY.garage.z);
   gateObj = put(lambertize(M.gate(S.name)), LAY.gate.x, LAY.gate.z, 0, null, scene); gateObj.userData.name = S.name; colliders.push(around(LAY.gate.x - 4.4, LAY.gate.z, 1.3, 1.3), around(LAY.gate.x + 4.4, LAY.gate.z, 1.3, 1.3));
   { const c = LAY.cricket, pitch = roadMesh({ pts: [[c.bat[0] - 2, c.z], [c.bowl[0] + 2, c.z]], w: 2.6 }, 0.05); world.add(pitch); for (const x of [c.bat[0] - 1, c.bowl[0] + 0.6]) { const st = lambertize(M.stumps()); st.position.set(x, 0, c.z); st.rotation.y = PI / 2; world.add(st); } }
   // electricity poles along the pakka road and the main lane, with sagging wires
-  { const ps = []; for (let x = -90; x <= 90; x += 22) ps.push([x, 70.5]); for (let z = 56; z >= -30; z -= 22) ps.push([3.6, z]); for (const [x, z] of ps) { put(pole(), x, z, 0, { x, z, r: 0.2 }); } const wm = new THREE.LineBasicMaterial({ color: 0x2a2a2a }); for (const line of [ps.slice(0, 9), ps.slice(9)]) for (let i = 0; i < line.length - 1; i++) { const [a, b] = [line[i], line[i + 1]], pts = []; for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push(new THREE.Vector3(a[0] + (b[0] - a[0]) * t, 6.7 - Math.sin(t * PI) * 0.6, a[1] + (b[1] - a[1]) * t)); } world.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wm)); } }
+  { const ps = []; for (let x = -120; x <= 120; x += 24) ps.push([x, 79.2]); for (let z = 62; z >= -46; z -= 18) ps.push([5.2, z]); for (const [x, z] of ps) { put(pole(), x, z, 0, { x, z, r: 0.2 }); } const wm = new THREE.LineBasicMaterial({ color: 0x2a2a2a }); for (const line of [ps.slice(0, 11), ps.slice(11)]) for (let i = 0; i < line.length - 1; i++) { const [a, b] = [line[i], line[i + 1]], pts = []; for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push(new THREE.Vector3(a[0] + (b[0] - a[0]) * t, 6.7 - Math.sin(t * PI) * 0.6, a[1] + (b[1] - a[1]) * t)); } world.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wm)); } }
   // trees: groves round the village, rows along the lanes, a few by the houses (photo-real impostors)
   setSeed(17); const kinds = ['island_tree_01', 'island_tree_03', 'tree_small_02', 'island_tree_02'];
-  for (let i = 0; i < 900; i++) { const x = rnd(-140, 140), z = rnd(-120, 115), inside = Math.abs(x) < 92 && z > -78 && z < 76; if (inside && Math.random() < 0.6) continue; if (!freeAt(x, z, inside ? 3 : 1)) continue; treeAt(pick(kinds), x, z, rnd(1.2, 2.0), inside); }
-  for (let i = 0; i < 60; i++) { const x = rnd(-140, 140), z = rnd(-120, 115); if (Math.abs(x) < 95 && z > -80 && z < 78) continue; treeAt('jacaranda_tree', x, z, rnd(0.5, 0.75), false); }
-  for (let i = 0; i < 160; i++) { const x = rnd(-90, 90), z = rnd(-76, 62); if (!freeAt(x, z, 1)) continue; treeAt(Math.random() < 0.5 ? 'shrub_01' : 'shrub_02', x, z, rnd(0.8, 1.3), false); }
+  for (let i = 0; i < 1100; i++) { const x = rnd(-170, 170), z = rnd(-150, 130), inside = x > BOUND.x0 && x < BOUND.x1 && z > BOUND.z0 && z < BOUND.z1; if (inside && Math.random() < 0.55) continue; if (!freeAt(x, z, inside ? 3 : 1) || onPlot(x, z, 2)) continue; treeAt(pick(kinds), x, z, rnd(1.2, 2.0), inside); }
+  for (let i = 0; i < 80; i++) { const x = rnd(-170, 170), z = rnd(-150, 130); if (x > BOUND.x0 - 3 && x < BOUND.x1 + 3 && z > BOUND.z0 - 3 && z < BOUND.z1 + 3) continue; treeAt('jacaranda_tree', x, z, rnd(0.5, 0.75), false); }
+  for (let i = 0; i < 220; i++) { const x = rnd(BOUND.x0 + 2, BOUND.x1 - 2), z = rnd(BOUND.z0 + 2, BOUND.z1 - 2); if (!freeAt(x, z, 1) || onPlot(x, z, 0.5)) continue; treeAt(Math.random() < 0.5 ? 'shrub_01' : 'shrub_02', x, z, rnd(0.8, 1.3), false); }
   world.traverse(o => { if (o.userData.flag) flags.push(o.userData.flag); });
   mergeStatic(world); world.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   // the sky
@@ -199,12 +211,13 @@ function workField(F, kind, x, z, width) {
 
 // ---------------- the parts that change: house, well, placed buildings ----------------
 const D = { house: null, well: null, buildings: new Map() };
-function buildModel(id) { const m = M.BUILD_MODELS[id](), B = BUILDINGS[id], fw = B.w * 2 - 0.4, fd = B.d * 2 - 0.4, bb = new THREE.Box3().setFromObject(m); const w = bb.max.x - bb.min.x, d = bb.max.z - bb.min.z, k = Math.min(1, fw / Math.max(0.1, w), fd / Math.max(0.1, d)); const g = new THREE.Group(); m.scale.multiplyScalar(k); m.position.set(-(bb.min.x + bb.max.x) / 2 * k, 0, -(bb.min.z + bb.max.z) / 2 * k); g.add(m); return lambertize(g); }
+const HOME_STYLE = { wall: '#f7d36b', trim: '#7a1a2a', pattern: 'mandana', win: 'arched', winCol: '#1a5a3a', door: 'arch', doorCol: '#7a1a2a', roof: 'flat', extras: ['pots', 'tank'] };
+function buildModel(id, style) { if (HK[id]) { const g = makeBuilding(id, style || randomStyle(id, () => 0.5)); g.userData.styleKey = JSON.stringify(style || null); return g; } const m = M.BUILD_MODELS[id](), B = BUILDINGS[id], fw = B.w * 2 - 0.4, fd = B.d * 2 - 0.4, bb = new THREE.Box3().setFromObject(m); const w = bb.max.x - bb.min.x, d = bb.max.z - bb.min.z, k = Math.min(1, fw / Math.max(0.1, w), fd / Math.max(0.1, d)); const g = new THREE.Group(); m.scale.multiplyScalar(k); m.position.set(-(bb.min.x + bb.max.x) / 2 * k, 0, -(bb.min.z + bb.max.z) / 2 * k); g.add(m); return lambertize(g); }
 function syncWorld() {
-  if (!D.house || D.house.userData.r !== S.house) { if (D.house) dyn.remove(D.house); D.house = lambertize(M.ancestralHouse(!S.house)); D.house.userData.r = S.house; D.house.position.set(LAY.house.x, 0, LAY.house.z); dyn.add(D.house); }
+  { const key = S.house + JSON.stringify(S.homeStyle || null); if (!D.house || D.house.userData.r !== key) { if (D.house) dyn.remove(D.house); D.house = S.house ? makeBuilding('home', S.homeStyle || HOME_STYLE) : lambertize(M.ancestralHouse(true)); D.house.userData.r = key; D.house.position.set(LAY.house.x, 0, LAY.house.z); D.house.rotation.y = PI; dyn.add(D.house); } }
   if (!D.well || D.well.userData.r !== S.well) { if (D.well) dyn.remove(D.well); D.well = lambertize(M.well(!S.well)); D.well.userData.r = S.well; D.well.position.set(LAY.well.x, 0, LAY.well.z); dyn.add(D.well); }
   const keep = new Set();
-  for (const b of S.buildings) { keep.add(b.uid); if (!D.buildings.has(b.uid)) { const m = buildModel(b.id); m.position.set(b.x, 0, b.z); m.rotation.y = -b.rot * PI / 2; m.traverse(q => { if (q.userData.flag) flags.push(q.userData.flag); }); dyn.add(m); D.buildings.set(b.uid, m); } }
+  for (const b of S.buildings) { keep.add(b.uid); const old = D.buildings.get(b.uid); if (old && old.userData.styleKey !== undefined && old.userData.styleKey !== JSON.stringify(b.style || null)) { dyn.remove(old); D.buildings.delete(b.uid); } if (!D.buildings.has(b.uid)) { const m = buildModel(b.id, b.style); m.position.set(b.x, 0, b.z); m.rotation.y = -b.rot * PI / 2; m.traverse(q => { if (q.userData.flag) flags.push(q.userData.flag); }); dyn.add(m); D.buildings.set(b.uid, m); } }
   for (const [uid, m] of D.buildings) if (!keep.has(uid)) { dyn.remove(m); D.buildings.delete(uid); }
   if (gateObj && gateObj.userData.name !== S.name) { scene.remove(gateObj); gateObj = lambertize(M.gate(S.name)); gateObj.userData.name = S.name; gateObj.position.set(LAY.gate.x, 0, LAY.gate.z); scene.add(gateObj); }
   syncAnimals(); updateFields(true); rebuildGrid();
@@ -227,7 +240,7 @@ function makePlayer() {
   const fem = !!S.avatar.fem, spec = fem ? { fem: 1, wear: 'kurta', top: S.avatar.tint, bottom: 0xf8f0e8, hair: 'long', dupatta: 0xffc21a, skin: 0.55 } : { wear: 'kurta', top: S.avatar.tint, bottom: 0xf4f0e6, hair: 'parted', hat: 'gamcha', hatCol: 0xffc21a, skin: 0.4 };
   const x = me ? me.x : S.player.x, z = me ? me.z : S.player.z; if (me) scene.remove(me.a.obj);
   me = new Walker(H.villager(spec), x, z, 7); me.ry = S.player.ry || PI;
-  if (!walkable(me.x, me.z) || Math.abs(me.x) > 92 || me.z > 74 || me.z < -78) { me.x = LAY.gate.x + 2; me.z = LAY.gate.z - 4; me.ry = PI; }
+  if (!walkable(me.x, me.z) || me.x < BOUND.x0 + 2 || me.x > BOUND.x1 - 2 || me.z > BOUND.z1 - 2 || me.z < BOUND.z0 + 2) { me.x = LAY.gate.x + 2; me.z = LAY.gate.z - 6; me.ry = PI; }
 }
 
 // ---------------- speech bubbles, rings, flying rewards ----------------
@@ -300,14 +313,15 @@ function makeVehicles() {
   const tr = V.tractor(0xc8202a); Object.assign(tr, { max: 6, acc: 3, turn: 1.15, x: g.tractor[0], z: g.tractor[1], ry: PI, speed: 0, steer: 0, name: '🚜 Tractor', impl: null, implObj: null, lowered: false, crop: 'wheat' }); scene.add(tr.obj); VEH.push(tr); setImpl(tr, 'plough');
   const hv = V.harvester(0x2a8a3a); Object.assign(hv, { max: 4.5, turn: 0.95, x: g.x - 4, z: g.z - 1, ry: PI, speed: 0, steer: 0, name: '🌾 Combine Harvester' }); scene.add(hv.obj); VEH.push(hv);
   const ct = V.bullockCart(() => A.animal('bull', 0xf4f0e8)); Object.assign(ct, { turn: 1, x: g.cart[0] + 4, z: g.cart[1], ry: PI, speed: 0, steer: 0, name: '🐂 Bullock Cart' }); scene.add(ct.obj); VEH.push(ct);
+  const bk = V.bike(0x1a1a1e); Object.assign(bk, { x: LAY.house.x + 7.5, z: LAY.house.z - 6.4, ry: PI / 2, speed: 0, steer: 0, name: '🏍️ Bullet Bike' }); scene.add(bk.obj); VEH.push(bk);
   for (const v of VEH) { v.obj.position.set(v.x, 0, v.z); v.obj.rotation.y = v.ry; }
   // a village tractor with a trolley drives up and down the pakka road
-  const ai = V.tractor(0x2a5ad8); const tl = V.trolley(0xe8a020); tl.position.copy(ai.hitch.position); ai.obj.add(tl); for (let i = 0; i < 4; i++) { const s = strawStack(0.9, 0.9); s.position.set((i % 2 - 0.5) * 0.9, 0.2, -1.6 - Math.floor(i / 2) * 1.1); tl.userData.load.add(s); } Object.assign(ai, { x: -90, z: 64.5, ry: PI / 2, speed: 5, steer: 0, ai: 1 }); scene.add(ai.obj); aiTractor = ai;
+  const ai = V.tractor(0x2a5ad8); const tl = V.trolley(0xe8a020); tl.position.copy(ai.hitch.position); ai.obj.add(tl); for (let i = 0; i < 4; i++) { const s = strawStack(0.9, 0.9); s.position.set((i % 2 - 0.5) * 0.9, 0.2, -1.6 - Math.floor(i / 2) * 1.1); tl.userData.load.add(s); } Object.assign(ai, { x: -122, z: 72, ry: PI / 2, speed: 5, steer: 0, ai: 1 }); scene.add(ai.obj); aiTractor = ai;
 }
 let aiTractor = null;
 const IMPL = { plough: V.plough, seeder: V.seeder, trolley: () => V.trolley(0x2a6ab0) };
 function setImpl(v, k) { if (v.implObj) v.obj.remove(v.implObj); v.impl = k; v.implObj = k ? IMPL[k]() : null; if (v.implObj) { v.implObj.position.copy(v.hitch.position); v.implObj.traverse(q => { if (q.isMesh) q.castShadow = true; }); v.obj.add(v.implObj); } v.lowered = false; }
-function enterVeh(v) { if (G.mini || build) return; cancelJobs(); closeBubble(); veh = v; me.stop(); hold(me, null); me.a.play('drive'); $('hud').classList.add('driving'); camS.dist = v.kind === 'harvester' ? 14 : 11; camS.pitch = 0.42; camS.yaw = v.ry + PI; sfx(v.kind === 'cart' ? 'moo' : 'pop'); if (v.kind !== 'cart') sfx('gateGood', 0.1); toolBtn(); rebuildGrid(); say(me, v.kind === 'cart' ? 'Chal Bhola, chal Shera! 🐂' : 'Vroom vroom! 🚜', 1.6); }
+function enterVeh(v) { if (G.mini || build) return; cancelJobs(); closeBubble(); veh = v; me.stop(); hold(me, null); me.a.play('drive'); $('hud').classList.add('driving'); camS.dist = v.kind === 'harvester' ? 14 : v.kind === 'bike' ? 7 : 11; camS.pitch = 0.42; camS.yaw = v.ry + PI; sfx(v.kind === 'cart' ? 'moo' : 'pop'); if (v.kind !== 'cart') sfx('gateGood', 0.1); toolBtn(); rebuildGrid(); say(me, v.kind === 'cart' ? 'Chal Bhola, chal Shera! 🐂' : v.kind === 'bike' ? 'Dug-dug-dug! 🏍️' : 'Vroom vroom! 🚜', 1.6); }
 function exitVeh() { if (!veh) return; const v = veh; v.auto = null; $('autoB').classList.remove('on'); v.speed = 0; veh = null; $('hud').classList.remove('driving'); $('workBar').classList.remove('show'); let x = v.x + Math.cos(v.ry) * (v.wid / 2 + 1), z = v.z - Math.sin(v.ry) * (v.wid / 2 + 1); for (let i = 0; i < 12 && !walkable(x, z); i++) { const a = i / 12 * PI * 2; x = v.x + Math.cos(a) * (v.wid / 2 + 1.6); z = v.z + Math.sin(a) * (v.wid / 2 + 1.6); } me.x = x; me.z = z; me.y = 0; me.ry = v.ry; camS.dist = 9; camS.pitch = 0.5; me.a.play('idle'); rebuildGrid(); }
 function toolBtn() { const b = $('toolB'), v = veh; if (!v) return; const has = v.kind === 'tractor' && v.impl && v.impl !== 'trolley'; b.style.display = has ? '' : 'none'; if (has) { b.innerHTML = v.lowered ? `⬆️<small>RAISE</small>` : `⬇️<small>LOWER ${v.impl === 'plough' ? 'PLOUGH' : 'SEEDER'}</small>`; b.classList.toggle('on', v.lowered); } }
 $('toolB').onclick = () => { if (!veh) return; veh.lowered = !veh.lowered; sfx('pop'); toolBtn(); if (veh.lowered) say(me, veh.impl === 'plough' ? 'Ab jutaai shuru! 🚜' : 'Beej daal rahe hain! 🌱', 1.4); };
@@ -318,7 +332,7 @@ const DRV = { steer: 0, gas: 0, brake: 0 };
   for (const [el, k] of [[$('gas'), 'gas'], [$('brake'), 'brake']]) { el.addEventListener('pointerdown', e => { e.preventDefault(); el.setPointerCapture(e.pointerId); DRV[k] = 1; el.classList.add('on'); }); const off = () => { DRV[k] = 0; el.classList.remove('on'); }; el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); } }
 function vehBlocked(v, x, z) { for (const k of [-1, 0, 1]) { const px = x + Math.sin(v.ry) * k * v.len * 0.4, pz = z + Math.cos(v.ry) * k * v.len * 0.4; if (px < BOUND.x0 + 1 || px > BOUND.x1 - 1 || pz < BOUND.z0 + 1 || pz > BOUND.z1 - 1) return true; for (const c of colliders) { if (c.r !== undefined) { if (Math.hypot(px - c.x, pz - c.z) < c.r + v.wid * 0.4) return true; } else if (px > c.x0 - v.wid * 0.4 && px < c.x1 + v.wid * 0.4 && pz > c.z0 - v.wid * 0.4 && pz < c.z1 + v.wid * 0.4) return true; } for (const r of buildingRects()) if (px > r.x0 - 0.8 && px < r.x1 + 0.8 && pz > r.z0 - 0.8 && pz < r.z1 + 0.8) return true; } return false; }
 function updateVehicles(dt) {
-  if (aiTractor) { const a = aiTractor; a.x += Math.sin(a.ry) * a.speed * dt; if (a.x > 92 && a.ry > 0) a.ry = -PI / 2; if (a.x < -92 && a.ry < 0) a.ry = PI / 2; a.z = a.ry > 0 ? 64.5 : 67.5; for (const w of a.wheels) w.w.rotation.x += a.speed * dt / w.r; a.obj.position.set(a.x, 0, a.z); a.obj.rotation.y = a.ry; if (Math.hypot(a.x - me.x, a.z - me.z) < 30 && Math.random() < dt * 0.3) sfx('horn'); }
+  if (aiTractor) { const a = aiTractor; a.x += Math.sin(a.ry) * a.speed * dt; if (a.x > 124 && a.ry > 0) a.ry = -PI / 2; if (a.x < -124 && a.ry < 0) a.ry = PI / 2; a.z = a.ry > 0 ? 72 : 76; for (const w of a.wheels) w.w.rotation.x += a.speed * dt / w.r; a.obj.position.set(a.x, 0, a.z); a.obj.rotation.y = a.ry; if (Math.hypot(a.x - me.x, a.z - me.z) < 30 && Math.random() < dt * 0.3) sfx('horn'); }
   for (const v of VEH) if (v.bulls && v !== veh) for (const b of v.bulls) { b.play('idle'); b.update(dt); }
   if (!veh) return; const v = veh, k = keys;
   let gas = Math.max(DRV.gas, k.arrowup || k.w ? 1 : 0), brake = Math.max(DRV.brake, k.arrowdown || k.s ? 1 : 0), st = DRV.steer || (k.arrowleft || k.a ? 1 : 0) - (k.arrowright || k.d ? 1 : 0);
@@ -343,7 +357,7 @@ const targets = [];
 const costTxt = c => Object.entries(c).map(([k, v]) => `${k === 'coins' ? '🪙' : ITEMS[k].ico}${v}`).join(' ');
 const T0 = t => targets.push(t);
 function setupTargets() {
-  T0({ k: 'house', x: LAY.house.x, z: LAY.house.z + 2, h: 6, r: 7, title: () => S.house ? 'Your Home 🏠' : 'Ancestral House (broken)', acts: () => S.house ? [{ ico: '🏠', label: 'HOME', hint: 'reach', fn: () => doJob({ at: LAY.house.door, look: [LAY.house.x, LAY.house.z], dur: 0.2, done: () => { after(L.event(S, 'reach', 'house')); houseInfo(); } }) }] : [{ ico: '👀', label: 'LOOK', hint: 'reach', fn: () => doJob({ at: LAY.house.door, look: [LAY.house.x, LAY.house.z], clip: 'fold', dur: 1.2, done: () => { after(L.event(S, 'reach', 'house')); say(me, 'Dada ji ka ghar… it needs love! 🥺', 2.6); } }) }, { ico: '🔨', label: 'REPAIR', hint: 'repair', fn: () => repairJob('house') }] });
+  T0({ k: 'house', x: LAY.house.x, z: LAY.house.z + 2, h: 6, r: 7, title: () => S.house ? 'Your Home 🏠' : 'Ancestral House (broken)', acts: () => S.house ? [{ ico: '🎨', label: 'DESIGN', hint: 'design', fn: () => openDesigner(0) }, { ico: '🛋️', label: 'ANDAR', hint: 'inside', fn: () => doJob({ at: LAY.house.door, look: [LAY.house.x, LAY.house.z], dur: 0.1, done: goInside }) }, { ico: '🏠', label: 'HOME', hint: 'reach', fn: () => doJob({ at: LAY.house.door, look: [LAY.house.x, LAY.house.z], dur: 0.2, done: () => { after(L.event(S, 'reach', 'house')); houseInfo(); } }) }] : [{ ico: '👀', label: 'LOOK', hint: 'reach', fn: () => doJob({ at: LAY.house.door, look: [LAY.house.x, LAY.house.z], clip: 'fold', dur: 1.2, done: () => { after(L.event(S, 'reach', 'house')); say(me, 'Dada ji ka ghar… it needs love! 🥺', 2.6); } }) }, { ico: '🔨', label: 'REPAIR', hint: 'repair', fn: () => repairJob('house') }] });
   T0({ k: 'well', x: LAY.well.x, z: LAY.well.z, h: 3, r: 2.6, title: () => S.well ? 'Village Well' : `Broken Well · ${costTxt(REPAIRS.well.cost)}`, acts: () => S.well ? [{ ico: '🪣', label: 'WATER +5', hint: 'water', fn: () => fillWater('well') }] : [{ ico: '🔨', label: 'REPAIR', hint: 'repair', fn: () => repairJob('well') }] });
   T0({ k: 'tubewell', x: LAY.tubewell.x, z: LAY.tubewell.z, h: 4, r: 3, title: () => 'Tube-well Pump', acts: () => [{ ico: '💧', label: 'PUMP +10', hint: 'water', fn: () => fillWater('tube') }] });
   T0({ k: 'pond', x: LAY.pond.ghat[0] + 1.5, z: LAY.pond.ghat[1], h: 1.5, r: 2.5, title: () => 'Pond Ghat', acts: () => [{ ico: '🪣', label: 'WATER +3', hint: 'water', fn: () => fillWater('pond') }] });
@@ -366,7 +380,7 @@ function fieldActs(i) {
   if (a === 'plant') return [...Object.entries(CROPS).map(([id, c]) => ({ ico: c.ico, label: lv < c.level ? `🔒 LV ${c.level}` : `SOW ${c.name.toUpperCase()} 🪙${c.seed}`, dis: lv < c.level || S.coins < c.seed, hint: 'plant_' + id, fn: () => handField(i, 'plant', id) })), { ...drive(tr, 'seeder'), fn: () => chooseSeed(tr, i) }];
   if (a === 'water') return [{ ico: '💧', label: 'WATER', hint: 'water_plot', fn: () => handField(i, 'water') }];
   if (a === 'harvest') return [{ ico: '🧺', label: 'BY HAND', hint: 'harvest', fn: () => handField(i, 'harvest') }, drive(hv, null)];
-  return [{ ico: '⏳', label: `${Math.floor(L.cropProgress(p, now()) * 100)}%`, dis: true, fn: () => {} }];
+  return [{ ico: '⏳', label: `${Math.floor(L.cropProgress(p, now()) * 100)}%`, dis: true, fn: () => {} }, { ico: '💩', label: 'KHAAD ×2', hint: 'khaad', dis: L.count(S, 'gobar') < 2, fn: () => doJob({ at: fieldStand(i), look: [FIELDS[i].x, FIELDS[i].z], clip: 'plant', tool: 'basket', dur: 2.4, per: 0.8, ico: '💩', hit: () => puff(_p.set(me.x + rnd(-2, 2), 0.5, me.z - rnd(1, 3)), 6, 0x6a4a2a, { size: 0.25, speed: 2, life: 0.6, grav: 8 }), done: () => { const r = after(L.fertilize(S, i, now()), 'Khaad! It grows faster 🌱'); if (r.ok) updateFields(true); } }) }];
 }
 function chooseSeed(tr, i) { const lv = L.level(S); openModal(`<h2>🌱 Seed Drill</h2><p>Which seed for Field ${i + 1}?</p><div class="list">${Object.entries(CROPS).map(([id, C2]) => `<div class="card ${lv < C2.level ? 'locked' : ''}"><div class="ico">${C2.ico}</div><div class="txt"><b>${C2.name}</b>${lv < C2.level ? '🔒 Level ' + C2.level : `Seeds 🪙${C2.seed} · 💧${C2.water} · ${C2.season}`}</div><button class="btn small green" data-c="${id}" ${lv < C2.level || S.coins < C2.seed ? 'disabled' : ''}>CHOOSE</button></div>`).join('')}</div><div class="row"><button class="btn small" id="cB">CANCEL</button></div>`); document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { closeModal(); tr.crop = b.dataset.c; setImpl(tr, 'seeder'); doJob({ at: [tr.x + Math.cos(tr.ry) * 1.8, tr.z - Math.sin(tr.ry) * 1.8], look: [tr.x, tr.z], dur: 0.1, done: () => { enterVeh(tr); banner('🌱 Sow ' + CROPS[tr.crop].name, `Drive to Field ${i + 1}, tap ⬇️ LOWER and drive over it`, 2.6); showFieldGuide(i); } }); }); $('cB').onclick = () => { sfx('pop'); closeModal(); }; }
 let fieldGuide = -1; function showFieldGuide(i) { fieldGuide = i; }
@@ -374,6 +388,7 @@ function penActs(which) {
   const t = now(), mine = S.animals.filter(a => (a.kind === 'chicken') === (which === 'chicken')), hungry = mine.filter(a => L.animalState(a, t) === 'hungry'), ready = mine.filter(a => L.animalState(a, t) === 'ready'), out = [];
   if (hungry.length) out.push({ ico: '🌾', label: 'FEED', hint: 'feed', fn: () => penWork('feed', which) });
   if (ready.length) out.push({ ico: which === 'chicken' ? '🥚' : '🥛', label: which === 'chicken' ? 'EGGS' : 'MILK', hint: 'collect', fn: () => penWork('collect', which) });
+  if (which !== 'chicken' && gobarPiles.length) out.push({ ico: '💩', label: `GOBAR ${gobarPiles.length}`, hint: 'gobar', fn: collectGobar });
   out.push({ ico: which === 'chicken' ? '🐔' : '🐄', label: 'BUY', hint: 'buy', fn: () => openPen(which) });
   return out;
 }
@@ -391,7 +406,8 @@ function dynTargets() {
   for (const v of VEH) if (v !== veh) out.push({ k: 'veh_' + v.kind, x: v.x, z: v.z, h: v.kind === 'harvester' ? 4.2 : 3, r: v.len * 0.45, title: () => v.name, acts: () => { const go = { ico: '🚗', label: 'DRIVE', hint: 'drive', fn: () => doJob({ at: [v.x + Math.cos(v.ry) * (v.wid / 2 + 1), v.z - Math.sin(v.ry) * (v.wid / 2 + 1)], look: [v.x, v.z], dur: 0.1, done: () => enterVeh(v) }) }; if (v.kind !== 'tractor') return [go]; return [go, ...['plough', 'seeder', 'trolley'].filter(k => k !== v.impl).map(k => ({ ico: k === 'plough' ? '🚜' : k === 'seeder' ? '🌱' : '🛒', label: k === 'plough' ? 'PLOUGH' : k === 'seeder' ? 'SEEDER' : 'TROLLEY', fn: () => doJob({ at: [v.x - Math.sin(v.ry) * (v.len / 2 + 1.5), v.z - Math.cos(v.ry) * (v.len / 2 + 1.5)], look: [v.x, v.z], clip: 'fix', tool: 'hammer', dur: 1.6, per: 0.6, hit: () => sfx('hammer'), ico: '🔧', done: () => { setImpl(v, k); sfx('pop'); say(me, k === 'trolley' ? 'Trolley lag gayi! 🛒' : 'Fit ho gaya! 🔧', 1.4); } }) }))]; } });
   if (trea.on) out.push({ k: 'treasure', x: trea.x, z: trea.z, h: 1, r: 1.6, title: () => '✨ Something shiny!', acts: () => [{ ico: '⛏️', label: 'DIG', hint: 'dig', fn: digTreasure }] });
   if (G.ev && G.ev.target) out.push(G.ev.target());
-  for (const b of S.buildings) { const B = BUILDINGS[b.id]; if (B.cat === 'Decor') continue; const r = L.rectOf(b.id, b.x, b.z, b.rot), at = [b.x, r.z1 + 1]; out.push({ k: 'b' + b.uid, x: b.x, z: b.z, h: 5, r: Math.max(r.x1 - r.x0, r.z1 - r.z0) / 2, title: () => `${B.ico} ${B.name}`, acts: () => b.id === 'kirana' ? [{ ico: '🛒', label: 'SHOP', fn: () => doJob({ at, look: [b.x, b.z], dur: 0.1, done: () => openMarket(true) }) }] : b.id === 'dairy' ? [{ ico: '🧀', label: 'PANEER', fn: () => doJob({ at, look: [b.x, b.z], dur: 0.1, done: openDairy }) }] : [{ ico: 'ℹ️', label: 'INFO', fn: () => info(b) }] }); }
+  for (const P of freePlots()) out.push({ k: 'plot_' + P.id, x: P.x, z: P.z, h: 2, r: Math.min(P.w, P.d) / 2, title: () => `${PLOT_NAME[P.kind]} ${P.id.toUpperCase()} (empty)`, acts: () => [{ ico: '🔨', label: 'BUILD HERE', hint: 'buildplot', fn: () => openPlot(P) }] });
+  for (const b of S.buildings) { const B = BUILDINGS[b.id]; if (B.cat === 'Decor') continue; if (HK[b.id]) { const r = L.rectOf(b.id, b.x, b.z, b.rot), money = L.shopCoins(S, b, now()); out.push({ k: 'b' + b.uid, x: b.x, z: b.z, h: 6, r: Math.max(r.x1 - r.x0, r.z1 - r.z0) / 2, title: () => `${B.ico} ${B.name}${B.income ? ` · 🪙${L.shopCoins(S, b, now())} to collect` : ''}`, acts: () => [...(B.income ? [{ ico: '🪙', label: `COLLECT ${L.shopCoins(S, b, now())}`, hint: 'collect', dis: L.shopCoins(S, b, now()) <= 0, fn: () => collectShop(b) }] : []), ...(b.id === 'kirana' ? [{ ico: '🛒', label: 'SHOP', fn: () => openMarket(true) }] : b.id === 'dairy' ? [{ ico: '🧀', label: 'PANEER', fn: openDairy }] : []), { ico: '🎨', label: 'DESIGN', hint: 'design', fn: () => openDesigner(b.uid) }] }); void money; continue; } const r = L.rectOf(b.id, b.x, b.z, b.rot), at = [b.x, r.z1 + 1]; out.push({ k: 'b' + b.uid, x: b.x, z: b.z, h: 5, r: Math.max(r.x1 - r.x0, r.z1 - r.z0) / 2, title: () => `${B.ico} ${B.name}`, acts: () => b.id === 'kirana' ? [{ ico: '🛒', label: 'SHOP', fn: () => doJob({ at, look: [b.x, b.z], dur: 0.1, done: () => openMarket(true) }) }] : b.id === 'dairy' ? [{ ico: '🧀', label: 'PANEER', fn: () => doJob({ at, look: [b.x, b.z], dur: 0.1, done: openDairy }) }] : [{ ico: 'ℹ️', label: 'INFO', fn: () => info(b) }] }); }
   return out;
 }
 const allTargets = () => [...targets, ...dynTargets()];
@@ -403,7 +419,7 @@ function placeBubble() { if (!sel) return; const x0 = sel.mov ? sel.mov.x : sel.
 // the contextual buttons: walk up to something and its actions appear on the right (like a real farming game)
 let near = null;
 function updateNear() {
-  if (G.mini || veh || build || job || modalOpen()) { if ($('acts').childElementCount) { $('acts').innerHTML = ''; near = null; } return; }
+  if (G.mini || veh || build || job || modalOpen() || G.design || G.inside) { if ($('acts').childElementCount) { $('acts').innerHTML = ''; near = null; } return; }
   let best = null, bd = 1e9; for (const t of allTargets()) { const d = Math.hypot(t.x - me.x, t.z - me.z) - (t.r || 1); if (d < 2.2 && d < bd) { bd = d; best = t; } }
   const key = best ? best.k + JSON.stringify(best.acts().map(a => a.label + a.dis)) : ''; if ($('acts')._k === key) return; $('acts')._k = key; near = best;
   if (!best) { $('acts').innerHTML = ''; return; }
@@ -418,6 +434,8 @@ function camera(dt) {
   let tx, ty, tz, lx, ly, lz, k = 6;
   if (G.state === 'home') { const a = G.t * 0.04; lx = 0; ly = 4; lz = 10; tx = Math.sin(a) * 70; tz = Math.cos(a) * 70 + 10; ty = 34; k = 2; }
   else if (G.mini && G.mini.cam) { G.mini.cam(_p, _q); tx = _p.x; ty = _p.y; tz = _p.z; lx = _q.x; ly = _q.y; lz = _q.z; k = 4; }
+  else if (G.design) { const g = G.design; camS.yaw += dt * 0.12; lx = g.x; ly = -5; lz = g.z; tx = lx + Math.sin(camS.yaw) * 24; ty = 13; tz = lz + Math.cos(camS.yaw) * 24; k = 4; }
+  else if (G.inside) { const r = G.inside; tx = r.x + Math.sin(camS.yaw) * 9; ty = r.y + 4.2; tz = r.z + Math.cos(camS.yaw) * 9; lx = r.x; ly = r.y + 0.9; lz = r.z - 0.5; k = 6; }
   else if (build) { lx = build.x; ly = 0; lz = build.z; tx = lx + Math.sin(camS.yaw) * 20; ty = 22; tz = lz + Math.cos(camS.yaw) * 20; k = 5; }
   else {
     const f = veh || me, h = veh ? 2.2 : 1.5; camS.look -= dt;
@@ -443,7 +461,7 @@ const joy = { x: 0, y: 0, id: null }, keys = {};
   const up = e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; K.style.transform = ''; }; J.addEventListener('pointerup', up); J.addEventListener('pointercancel', up);
   const gl = $('gl'), pts = new Map(); let drag = null, pinch = null;
   gl.addEventListener('pointerdown', e => { Audio.resume(); try { gl.setPointerCapture(e.pointerId); } catch (er) { /* fine */ } pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false }; else if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: camS.dist }; drag = null; } });
-  gl.addEventListener('pointermove', e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; camS.dist = clamp(pinch.dist * pinch.d / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), 3.5, 24); return; } if (!drag || G.mini) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 10) drag.moved = true; if (drag.moved) { if (build) { const k = 0.06; build.fx -= (Math.cos(camS.yaw) * dx + Math.sin(camS.yaw) * dy) * k; build.fz -= (-Math.sin(camS.yaw) * dx + Math.cos(camS.yaw) * dy) * k; placeGhost(); } else { camS.yaw -= dx * 0.008; camS.pitch = clamp(camS.pitch + dy * 0.004, 0.1, 1.2); camS.look = 2.5; } } drag.x = e.clientX; drag.y = e.clientY; });
+  gl.addEventListener('pointermove', e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; camS.dist = clamp(pinch.dist * pinch.d / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), 3.5, 24); return; } if (!drag || G.mini) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 10) drag.moved = true; if (drag.moved) { if (G.design) { camS.yaw -= dx * 0.01; } else if (G.inside) { camS.yaw = clamp(camS.yaw - dx * 0.006, -0.8, 0.8); } else if (build) { const k = 0.06; build.fx -= (Math.cos(camS.yaw) * dx + Math.sin(camS.yaw) * dy) * k; build.fz -= (-Math.sin(camS.yaw) * dx + Math.cos(camS.yaw) * dy) * k; placeGhost(); } else { camS.yaw -= dx * 0.008; camS.pitch = clamp(camS.pitch + dy * 0.004, 0.1, 1.2); camS.look = 2.5; } } drag.x = e.clientX; drag.y = e.clientY; });
   const end = e => { const wasPinch = !!pinch; pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (drag && !drag.moved && !wasPinch && performance.now() - drag.t < 600) tap(e.clientX, e.clientY); if (pts.size === 0) drag = null; };
   gl.addEventListener('pointerup', end); gl.addEventListener('pointercancel', e => { pts.delete(e.pointerId); drag = null; pinch = null; });
   gl.addEventListener('wheel', e => { camS.dist = clamp(camS.dist + e.deltaY * 0.01, 3.5, 24); }, { passive: true });
@@ -453,7 +471,7 @@ const _ray = new THREE.Raycaster(), _ground = new THREE.Plane(new THREE.Vector3(
 function groundAt(cx, cy) { _ray.setFromCamera(new THREE.Vector2(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1), cam); return _ray.ray.intersectPlane(_ground, new THREE.Vector3()); }
 const tapMark = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.62, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false })); tapMark.rotation.x = -PI / 2; tapMark.visible = false; tapMark.userData.t = 0; scene.add(tapMark);
 function tap(cx, cy) {
-  if (G.state !== 'play' || modalOpen()) return;
+  if (G.state !== 'play' || modalOpen() || G.design || G.inside) return;
   if (G.mini) { G.mini.tap(); return; }
   if (build) { const h = groundAt(cx, cy); if (h) { build.fx = h.x; build.fz = h.z; placeGhost(); } return; }
   if (veh) return;
@@ -463,6 +481,7 @@ function tap(cx, cy) {
 }
 function walkTo(x, z) { cancelJobs(); me.go(x, z, null, true); tapMark.position.set(x, 0.08, z); tapMark.visible = true; tapMark.userData.t = 1.5; }
 function updateMe(dt) {
+  if (G.inside) { updateInside(dt); return; }
   if (G.mini) { G.mini.update(dt); me.a.obj.position.set(me.x, me.y, me.z); me.a.obj.rotation.y = me.ry; me.a.update(dt); return; }
   if (veh) { me.a.update(dt); return; }
   let jx = joy.x, jy = joy.y; if (keys.a || keys.arrowleft) jx -= 1; if (keys.d || keys.arrowright) jx += 1; if (keys.w || keys.arrowup) jy -= 1; if (keys.s || keys.arrowdown) jy += 1; const l = Math.min(1, Math.hypot(jx, jy));
@@ -520,11 +539,11 @@ const LOOK = {
 };
 const F0 = LAY.fields[0];
 const SPOTS = {
-  sarpanch: [{ at: [-1, 4.6], look: [-1, 9], clip: 'sit', dur: [10, 16], zzz: 1 }, { at: [2, 2], look: [0, 6], clip: 'talk', dur: [6, 9] }, { at: [-8, 8], look: [-8, 14], clip: 'fold', dur: [5, 8] }],
+  sarpanch: [{ at: [-1, 14.6], look: [-1, 19], clip: 'sit', dur: [10, 16], zzz: 1 }, { at: [2, 12], look: [0, 16], clip: 'talk', dur: [6, 9] }, { at: [-8, 18], look: [-8, 24], clip: 'fold', dur: [5, 8] }],
   ramu: [{ at: [F0[0] - 6, F0[1] + 9.2], look: [F0[0] - 6, F0[1]], clip: 'harvest', tool: 'sickle', dur: [6, 9] }, { at: [F0[0] + 6, F0[1] + 9.2], look: [F0[0] + 6, F0[1]], clip: 'plant', tool: 'seeds', dur: [5, 8] }, { at: [LAY.tubewell.x - 3, LAY.tubewell.z + 4], look: [LAY.tubewell.x, LAY.tubewell.z], clip: 'fold', dur: [4, 6] }],
   shanti: [{ at: [LAY.dairy.x - 4, LAY.dairy.z + 3], look: [LAY.dairy.x - 4, LAY.dairy.z], clip: 'fix', tool: 'bucket', dur: [6, 9] }, { at: [LAY.dairyShop.x, LAY.dairyShop.z + 4.5], look: [LAY.dairyShop.x, LAY.dairyShop.z], clip: 'talk', dur: [5, 7] }, { at: [LAY.dairy.x + 6, LAY.dairy.z + 8], look: [LAY.dairy.x, LAY.dairy.z], clip: 'carry', tool: 'basket', dur: [4, 6] }],
   mohan: [{ at: [LAY.stall.x, LAY.stall.z + 3.2], look: [LAY.stall.x, LAY.stall.z + 8], clip: 'talk', dur: [7, 11], shout: 1 }, { at: [LAY.kirana.x, LAY.kirana.z + 4.5], look: [LAY.kirana.x, LAY.kirana.z + 9], clip: 'phone', dur: [4, 6] }],
-  masterji: [{ at: [LAY.school.x, LAY.school.z - 6], look: [LAY.school.x, LAY.school.z - 12], clip: 'talk', dur: [8, 12] }, { at: [3, -6], look: [0, 0], clip: 'fold', dur: [5, 7] }],
+  masterji: [{ at: [LAY.school.x, LAY.school.z - 6], look: [LAY.school.x, LAY.school.z - 12], clip: 'talk', dur: [8, 12] }, { at: [3, 4], look: [0, 10], clip: 'fold', dur: [5, 7] }],
 };
 function makeVillagers() {
   for (const [id, N] of Object.entries(NPCS)) { const sp = SPOTS[id][0], v = new Walker(H.villager(LOOK[id]), sp.at[0], sp.at[1], 3); v.id = id; v.N = N; v.spot = sp; v.t = rnd(1, 5); v.a.play('idle'); hold(v, sp.tool || null); npcs.push(v); }
@@ -533,8 +552,8 @@ function makeVillagers() {
   mk({ fem: 1, wear: 'saree', top: 0xf4f0e6, cloth: 0xf4f0e6, border: 0x2a5ab0, hair: 'buns', hairCol: 0xe0e0e0, glasses: 1, skin: 0.35 }, LAY.house.x + 8, LAY.house.z + 8, '👵 Dadi Maa', ['Aao beta, laddoo khao! 🍬', 'Tumhare dada bade natkhat the 😂', 'Hehehe! 😂'], 'dadi');
   const c = LAY.cricket; [['👦 Pappu', 0xff6a2a, c.bat[0] - 0.2, c.z, 'bat'], ['👦 Golu', 0x4ad88a, c.bowl[0], c.z, 'bowl'], ['👧 Munni', 0xff4a9a, c.x + 1, c.z + 4, 'field'], ['👦 Chotu', 0xffd23f, c.bat[0] - 2.4, c.z, 'keep']].forEach(([n, col, x, z, role], i) => { const k = mk(i === 2 ? { fem: 1, kid: 1, wear: 'kurta', top: col, bottom: 0xf8f0e8, hair: 'long' } : { kid: 1, wear: 'kurta', top: col, bottom: 0x3a4a7a, hair: i ? 'buzzed' : 'parted' }, x, z, n, ['Bhaiya, ek over khelo na! 🏏', 'Main agla Virat Kohli banunga! 😎', 'Golu hamesha pehle out hota hai! 😂'], 'kid'); k.kid = role; k.home = [x, z]; if (role === 'bat') hold(k, 'bat'); });
   // villagers walking the lanes
-  const lane = ROADS.filter(r => !r.pakka).flatMap(r => r.pts).filter(([x, z]) => Math.abs(x) < 80 && z > -40 && z < 62);
-  for (let i = 0; i < 6; i++) { const [x, z] = pick(lane), fem = i % 2 === 1; const w = mk(fem ? { fem: 1, wear: 'saree', top: pick([0xffc21a, 0xe84a2a, 0x2a8ad8]), cloth: pick([0xd82a6a, 0x2a9a5a, 0x8a3ad8, 0xff8a1a]), hair: 'buns', skin: rnd(0.2, 0.6) } : { wear: pick(['kurta', 'dhoti']), top: pick([0xf4f0e6, 0x8ab0d8, 0xd8a8a8, 0xa8c8a8]), cloth: 0xf0ece0, bottom: pick([0xf4f0e6, 0x3a3a4a]), hat: pick(['gamcha', 'pagdi', null, 'topi']), hatCol: pick([0xe8302a, 0xffffff, 0xff8a1a]), hair: 'buzzed', beard: Math.random() < 0.4 ? 1 : 0, skin: rnd(0.1, 0.5) }, x, z, fem ? pick(['👩 Radha', '👩 Geeta', '👩 Sunita']) : pick(['👨 Bholu', '👨 Raju', '👨 Kishan']), fem ? ['Bazaar ja rahi hoon 🛍️', 'Aaj garmi bahut hai! ☀️', 'Namaste ji 🙏'] : ['Ram Ram! 🙏', 'Fasal achhi hai is baar 🌾', 'Chai ho jaaye? ☕'], 'walker'); w.lane = lane; if (!fem && Math.random() < 0.5) hold(w, 'stick'); }
+  const lane = ROADS.filter(r => !r.pakka).flatMap(r => { const out = []; for (let i = 0; i < r.pts.length - 1; i++) { const [a, b] = [r.pts[i], r.pts[i + 1]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10); for (let k = 0; k <= n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } return out; }).filter(([x, z]) => Math.abs(x) < 86 && z > -50 && z < 70);
+  for (let i = 0; i < 12; i++) { const [x, z] = pick(lane), fem = i % 2 === 1; const w = mk(fem ? { fem: 1, wear: 'saree', top: pick([0xffc21a, 0xe84a2a, 0x2a8ad8]), cloth: pick([0xd82a6a, 0x2a9a5a, 0x8a3ad8, 0xff8a1a]), hair: 'buns', skin: rnd(0.2, 0.6) } : { wear: pick(['kurta', 'dhoti']), top: pick([0xf4f0e6, 0x8ab0d8, 0xd8a8a8, 0xa8c8a8]), cloth: 0xf0ece0, bottom: pick([0xf4f0e6, 0x3a3a4a]), hat: pick(['gamcha', 'pagdi', null, 'topi']), hatCol: pick([0xe8302a, 0xffffff, 0xff8a1a]), hair: 'buzzed', beard: Math.random() < 0.4 ? 1 : 0, skin: rnd(0.1, 0.5) }, x, z, fem ? pick(['👩 Radha', '👩 Geeta', '👩 Sunita']) : pick(['👨 Bholu', '👨 Raju', '👨 Kishan']), fem ? ['Bazaar ja rahi hoon 🛍️', 'Aaj garmi bahut hai! ☀️', 'Namaste ji 🙏'] : ['Ram Ram! 🙏', 'Fasal achhi hai is baar 🌾', 'Chai ho jaaye? ☕'], 'walker'); w.lane = lane; if (!fem && Math.random() < 0.5) hold(w, 'stick'); }
   // Shanti's tethered cows and buffaloes near houses
   for (const [x, z, ry] of decorCows.slice(0, 8)) { if (!walkable(x, z)) continue; const b = new Walker(A.animal(Math.random() < 0.4 ? 'cow' : 'cow', Math.random() < 0.35 ? 0x3a3a3a : undefined), x, z, 1); b.ry = ry + PI / 2; b.decor = 1; extras.push(b); colliders.push({ x, z, r: 0.9 }); }
 }
@@ -548,7 +567,7 @@ function npcActs(v) {
 const talkSeen = {};
 function updateVillagers(dt) {
   for (const v of npcs) {
-    v.t -= dt; const nearMe = Math.hypot(v.x - me.x, v.z - me.z) < 45;
+    if (v.dancing) continue; v.t -= dt; const nearMe = Math.hypot(v.x - me.x, v.z - me.z) < 45;
     if (v.talking) { v.face(me.x, me.z, dt, 8); v.a.play('talk'); }
     else if (v.wake > 0) { v.wake -= dt; v.a.play('no'); }
     else if (v.react > 0) { v.react -= dt; v.a.play('yes'); v.face(me.x, me.z, dt, 6); }
@@ -565,7 +584,7 @@ function updateVillagers(dt) {
     const nearMe = Math.hypot(v.x - me.x, v.z - me.z) < 45;
     if (v.decor) { if (nearMe) { v.a.play(Math.sin(G.t * 0.3 + v.x) > 0.2 ? 'eat' : 'idle'); v.a.update(dt); } v.update(dt); if (nearMe && Math.random() < dt * 0.01) sfx('moo'); continue; }
     if (v.chat > 0) { v.chat -= dt; v.face(me.x, me.z, dt, 8); v.a.play('talk'); }
-    else if (v.kind === 'kamla') { if (!v.path.length && (v.t = (v.t || 3) - dt) <= 0) { const stops = [[LAY.well.x, LAY.well.z + 3], [LAY.house.x + 10, LAY.house.z + 8], [-30, 34], [10, 34], [LAY.stall.x - 3, LAY.stall.z + 4]]; v.i = ((v.i || 0) + 1) % stops.length; v.go(...stops[v.i]); v.t = rnd(3, 6); } hold(v, 'pot'); v.a.play(v.path.length ? 'carry' : 'idle'); }
+    else if (v.kind === 'kamla') { if (!v.path.length && (v.t = (v.t || 3) - dt) <= 0) { const stops = [[LAY.well.x, LAY.well.z + 3], [LAY.house.x + 10, LAY.house.z + 8], [-30, 40], [10, 40], [LAY.stall.x - 3, LAY.stall.z + 4]]; v.i = ((v.i || 0) + 1) % stops.length; v.go(...stops[v.i]); v.t = rnd(3, 6); } hold(v, 'pot'); v.a.play(v.path.length ? 'carry' : 'idle'); }
     else if (v.kind === 'dadi') { v.a.play(Math.sin(G.t * 0.25) > 0.75 ? 'sittalk' : 'sit'); }
     else if (v.kind === 'walker') { if (!v.path.length && (v.t = (v.t || 2) - dt) <= 0) { const [x, z] = pick(v.lane); v.go(x + rnd(-1, 1), z + rnd(-1, 1)); v.t = rnd(4, 10); } v.a.play(v.path.length ? 'walk' : (v.toolK === 'stick' ? 'fold' : 'idle')); }
     else if (v.kind === 'kid') kidLife(v, dt);
@@ -739,7 +758,7 @@ function openProfile(back) {
   document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { keep(); S.avatar.tint = +b.dataset.t; if (me) makePlayer(); sfx('pop'); save(); openProfile(back); });
   $('cB').onclick = () => { keep(); save(); if (me) syncWorld(); sfx('pop'); closeModal(); refreshHome(); if (back) back(); };
 }
-function settings() { settingsPanel(PF, 'Apna Gaon', 'Game, village and machines: BajrangVerse Studios · Village people, animals and plants: Quaternius (CC0) · Textures and trees: Poly Haven (CC0)<br>Music: "Carefree", "Life of Riley", "Merry Go" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0', k => { if (k === 'music') { curMusic = ''; if (PF.set.music) music(G.state === 'home' ? 'title' : musicBase); else Music.stop(); } if (k === 'hi') { setQuality(PF.set.hi ? 2 : 0); shadowSize(); } }); }
+function settings() { settingsPanel(PF, 'Apna Gaon', 'Game, village and machines: BajrangVerse Studios · Village people, animals and plants: Quaternius (CC0) · Textures and trees: Poly Haven (CC0)<br>Music: original dhol, tumbi and algoza tracks by BajrangVerse Studios. Win jingle: BajrangVerse Studios', k => { if (k === 'music') { curMusic = ''; if (PF.set.music) music(G.state === 'home' ? 'title' : musicBase); else Music.stop(); } if (k === 'hi') { setQuality(PF.set.hi ? 2 : 0); shadowSize(); } }); }
 
 // ---------------- building mode ----------------
 let build = null;
@@ -747,9 +766,9 @@ const GHOST_OK = new THREE.MeshBasicMaterial({ color: 0x6aff6a, transparent: tru
 function openBuild(tab) {
   if (G.state !== 'play' || G.mini) return; const lv = L.level(S); tab = tab || BUILD_CATS[0];
   openModal(`<h2>🔨 Build</h2><p>🪙 ${S.coins} · 🪵 ${L.count(S, 'wood')} · 🪨 ${L.count(S, 'stone')}</p><div class="tabs">${BUILD_CATS.map(c => `<button class="${c === tab ? 'on' : ''}" data-tab="${c}">${c}</button>`).join('')}</div>
-    <div class="list">${Object.entries(BUILDINGS).filter(([, B]) => B.cat === tab).map(([id, B]) => { const lock = lv < B.level, can = L.canPay(S, B.cost); return `<div class="card ${lock ? 'locked' : ''}"><div class="ico">${B.ico}</div><div class="txt"><b>${B.name}</b>${B.fn}<br><span class="cost">${lock ? '🔒 Level ' + B.level : costTxt(B.cost)}</span></div><button class="btn small green" data-bd="${id}" ${lock || !can ? 'disabled' : ''}>BUILD</button></div>`; }).join('')}</div><p class="tip">Need more? 🪓 chop wood · ⛏️ break stone · 🛒 buy at the market.</p><div class="row"><button class="btn small" id="cB">CLOSE</button></div>`);
+    <div class="list">${Object.entries(BUILDINGS).filter(([, B]) => B.cat === tab).map(([id, B]) => { const lock = lv < B.level, can = L.canPay(S, B.cost); return `<div class="card ${lock ? 'locked' : ''}"><div class="ico">${B.ico}</div><div class="txt"><b>${B.name}</b>${B.fn}<br><span class="cost">${lock ? '🔒 Level ' + B.level : costTxt(B.cost)}</span></div><button class="btn small green" data-bd="${id}" ${lock || !can ? 'disabled' : ''}>BUILD</button></div>`; }).join('')}</div><p class="tip">Houses, shops and big buildings go on the empty plots (KHAALI PLOT boards). Need more? 🪓 chop wood · ⛏️ break stone · 🛒 buy at the market.</p><div class="row"><button class="btn small" id="cB">CLOSE</button></div>`);
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { sfx('pop'); openBuild(b.dataset.tab); });
-  document.querySelectorAll('[data-bd]').forEach(b => b.onclick = () => { sfx('pop'); closeModal(); startPlace(b.dataset.bd); });
+  document.querySelectorAll('[data-bd]').forEach(b => b.onclick = () => { sfx('pop'); closeModal(); const id = b.dataset.bd, B = BUILDINGS[id]; if (!B.plot) { startPlace(id); return; } const P = freePlots().filter(q => q.kind === B.plot).sort((a, c) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(c.x - me.x, c.z - me.z))[0]; if (!P) { say(me, 'No empty plot left for this 😕', 2); return; } buildOnPlot(P, id); banner(`🔨 ${B.name}`, `Built on plot ${P.id.toUpperCase()}. Follow the arrow to see it!`, 2.4); });
   $('cB').onclick = () => { sfx('pop'); closeModal(); };
 }
 function freeSpotFor(id, cx, cz) { for (let r = 0; r < 70; r += 2) for (let a = 0; a < 16; a++) { const [sx, sz] = L.snap(id, cx + Math.cos(a / 16 * PI * 2) * r, cz + Math.sin(a / 16 * PI * 2) * r, 0); if (L.canPlace(S, id, sx, sz, 0, BLOCKED).ok) return [sx, sz]; } return [cx, cz]; }
@@ -787,6 +806,232 @@ function relocateBuildings() {
   }
   S.buildings = out;
 }
+
+// ---------------- building on plots, and the designer (paint and decorate your buildings) ----------------
+const freePlots = () => PLOTS.filter(P => !TAKEN.has(P.id) && !S.buildings.some(b => Math.abs(b.x - P.x) < 0.6 && Math.abs(b.z - P.z) < 0.6));
+const plotOf = b => PLOTS.find(P => Math.abs(b.x - P.x) < 0.6 && Math.abs(b.z - P.z) < 0.6);
+function syncPlotSigns() { for (const P of PLOTS) if (P.sign) P.sign.visible = !S.buildings.some(b => Math.abs(b.x - P.x) < 0.6 && Math.abs(b.z - P.z) < 0.6); }
+const PLOT_NAME = { home: 'House plot', shop: 'Shop plot (bazaar)', big: 'Big plot' };
+function openPlot(P) {
+  const lv = L.level(S), list = Object.entries(BUILDINGS).filter(([, B]) => B.plot === P.kind);
+  openModal(`<h2>🔨 ${PLOT_NAME[P.kind]} ${P.id.toUpperCase()}</h2><p>🪙 ${S.coins} · 🪵 ${L.count(S, 'wood')} · 🪨 ${L.count(S, 'stone')}</p><div class="list">${list.map(([id, B]) => { const lock = lv < B.level, can = L.canPay(S, B.cost); return `<div class="card ${lock ? 'locked' : ''}"><div class="ico">${B.ico}</div><div class="txt"><b>${B.name}</b>${B.fn}<br><span class="cost">${lock ? '🔒 Level ' + B.level : costTxt(B.cost)}</span></div><button class="btn small green" data-bd="${id}" ${lock || !can ? 'disabled' : ''}>BUILD</button></div>`; }).join('')}</div><p class="tip">After building, press 🎨 DESIGN to choose colours, windows, roof and more.</p><div class="row"><button class="btn small" id="cB">CLOSE</button></div>`);
+  document.querySelectorAll('[data-bd]').forEach(b => b.onclick = () => { sfx('pop'); closeModal(); buildOnPlot(P, b.dataset.bd); });
+  $('cB').onclick = () => { sfx('pop'); closeModal(); };
+}
+function buildOnPlot(P, id) {
+  const r = L.build(S, id, P.x, P.z, P.rot, BLOCKED); if (!r.ok) { after(r); return; }
+  r.building.style = randomStyle(id, Math.random); syncWorld(); syncPlotSigns(); after(r, `${BUILDINGS[id].name} built!`, _p.set(P.x, 5, P.z)); sfx('brick'); vib(50); drawMapBase();
+  const m = D.buildings.get(r.building.uid); if (m) { m.scale.set(1, 0.02, 1); const sc = lambertize(M.scaffold(P.w - 2, P.d - 2, 7)); sc.position.set(P.x, 0, P.z); scene.add(sc); G.grow.push({ m, t: 0, sc, dur: 3.5, x: P.x, z: P.z }); }
+  for (const v of npcs) if (Math.hypot(v.x - P.x, v.z - P.z) < 40) { v.react = 3; setTimeout(() => say(v, pick(['Wah! Naya ghar! 🏠', 'Kya baat hai! 👏', 'Gaon sundar ho raha hai! ✨']), 2.4), rnd(200, 1500)); }
+  setTimeout(() => { if (G.state === 'play' && !modalOpen()) openDesigner(r.building.uid); }, 4200);
+}
+// the designer: a sheet at the bottom; the building turns slowly above it with every change
+const PRICES = { wall: 15, trim: 10, pattern: 40, win: 30, winCol: 10, door: 25, doorCol: 10, roof: 50 };
+function designCost(a, b) { let c = 0; for (const k in PRICES) if (a[k] !== b[k]) c += PRICES[k]; for (const [e, , p] of OPTS.extras) if (b.extras.includes(e) && !a.extras.includes(e)) c += p; return c; }
+function openDesigner(uid) {
+  const b = uid ? S.buildings.find(q => q.uid === uid) : null; if (uid && !b) return; if (!uid && !S.house) { say(me, 'Repair the house first! 🔨', 2); return; }
+  const kind = b ? b.id : 'home', orig = cleanStyle(b ? b.style : S.homeStyle || HOME_STYLE, kind), draft = JSON.parse(JSON.stringify(orig)); closeBubble(); cancelJobs();
+  G.design = { uid, b, kind, orig, draft, tab: 'walls', x: b ? b.x : LAY.house.x, z: b ? b.z : LAY.house.z }; camS.yaw = (b ? -b.rot * PI / 2 : PI) ; $('hud').classList.add('designing'); drawDesigner(); previewDesign();
+}
+function previewDesign() { const g = G.design; if (!g) return; const old = g.uid ? D.buildings.get(g.uid) : D.house; if (!old) return; const m = makeBuilding(g.kind, g.draft); m.position.copy(old.position); m.rotation.copy(old.rotation); m.userData = { ...old.userData, styleKey: 'draft', r: 'draft' }; dyn.remove(old); dyn.add(m); if (g.uid) D.buildings.set(g.uid, m); else D.house = m; }
+function closeDesigner(saveIt) {
+  const g = G.design; if (!g) return;
+  if (saveIt) { const cost = designCost(g.orig, g.draft); const r = after(L.restyle(S, g.uid, g.draft, cost)); if (r.ok) { sfx('kaching'); confetti(g.x, g.z, 40); popText(cost ? `Beautiful! −🪙${cost}` : 'Saved!', _p.set(g.x, 6, g.z), '#ffe066', 26, 1.4); } else return; }
+  G.design = null; $('sheet').classList.remove('show'); $('hud').classList.remove('designing'); syncWorld();
+}
+function drawDesigner() {
+  const g = G.design, d = g.draft, T = g.tab, sw = (k, list) => `<div class="sw">${list.map(c => `<button class="swatch ${d[k] === c ? 'on' : ''}" data-k="${k}" data-v="${c}" style="background:${c}"></button>`).join('')}</div>`;
+  const opt = (k, list) => `<div class="opts">${list.map(([v, n]) => `<button class="${d[k] === v ? 'on' : ''}" data-k="${k}" data-v="${v}">${n}<small>🪙${PRICES[k]}</small></button>`).join('')}</div>`;
+  const tabs = [['walls', '🎨 Walls'], ['win', '🪟 Windows'], ['door', '🚪 Door'], ['roof', '🏠 Roof'], ['extras', '✨ Extras']];
+  const body = T === 'walls' ? `<h4>Wall colour</h4>${sw('wall', WALLS)}<h4>Pattern</h4>${opt('pattern', OPTS.pattern)}<h4>Borders and trim</h4>${sw('trim', TRIMS)}`
+    : T === 'win' ? `<h4>Window style</h4>${opt('win', OPTS.win)}<h4>Window colour</h4>${sw('winCol', TRIMS)}`
+    : T === 'door' ? `<h4>Door</h4>${opt('door', OPTS.door)}<h4>Door colour</h4>${sw('doorCol', TRIMS)}`
+    : T === 'roof' ? `<h4>Roof</h4>${opt('roof', OPTS.roof)}`
+    : `<div class="opts">${OPTS.extras.map(([e, n, p]) => `<button class="${d.extras.includes(e) ? 'on' : ''}" data-x="${e}">${n}<small>${d.extras.includes(e) ? '✔ ON' : '🪙' + p}</small></button>`).join('')}</div>`;
+  const cost = designCost(g.orig, d), name = g.b ? BUILDINGS[g.b.id].name : 'My Home';
+  $('sheet').innerHTML = `<div class="hd"><b>🎨 Design: ${name}</b><span>🪙 ${S.coins}</span></div><div class="tabs">${tabs.map(([k, n]) => `<button class="${k === T ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div><div class="bd">${body}</div><div class="ft"><button class="btn small" id="dNo">CANCEL</button><button class="btn green" id="dOk" ${cost > S.coins ? 'disabled' : ''}>SAVE · 🪙${cost}</button></div>`;
+  $('sheet').classList.add('show');
+  $('sheet').querySelectorAll('[data-tab]').forEach(e => e.onclick = () => { sfx('pop'); g.tab = e.dataset.tab; drawDesigner(); });
+  $('sheet').querySelectorAll('[data-k]').forEach(e => e.onclick = () => { sfx('pop'); d[e.dataset.k] = e.dataset.v; drawDesigner(); previewDesign(); });
+  $('sheet').querySelectorAll('[data-x]').forEach(e => e.onclick = () => { sfx('pop'); const x = e.dataset.x; d.extras = d.extras.includes(x) ? d.extras.filter(q => q !== x) : [...d.extras, x]; drawDesigner(); previewDesign(); });
+  $('dNo').onclick = () => { sfx('pop'); closeDesigner(false); }; $('dOk').onclick = () => closeDesigner(true);
+}
+{ const sh = document.createElement('div'); sh.id = 'sheet'; $('hud').appendChild(sh); }
+// shops earn coins: a coin bubble shows above them when there is something to collect
+function collectShop(b) { const r = after(L.collectShop(S, b.uid, now())); if (r && r.ok) { sfx('coins'); rewardFly({ coins: r.got }, b.x, b.z); popText(`+${r.got} 🪙`, _p.set(b.x, 5, b.z), '#ffe066', 26, 1.2); } }
+
+// ---------------- village fun: the Bullet bike, gobar and uple, bhangra at the chowk, the bullock cart race, tractor tochan ----------------
+const FUN = { tochan: { x: -108, z: -22 }, race: { x: -116, z: 69 }, uple: { x: 110, z: 38 } };
+BLOCKED.push(around(FUN.tochan.x, FUN.tochan.z, 18, 12, 'The dangal ground'), around(FUN.uple.x, FUN.uple.z, 8, 3, 'The uple wall'));
+function buildFun() {
+  // the uple wall: a low mud wall where cow-dung cakes dry in the sun
+  { const u = FUN.uple, wl = new THREE.Mesh(new THREE.BoxGeometry(6, 1.6, 0.4), texMat('mud', 0xc8a070)); wl.position.set(u.x, 0.8, u.z); wl.castShadow = wl.receiveShadow = true; world.add(wl); colliders.push(around(u.x, u.z, 6, 0.5));
+    G.upleWall = []; for (let i = 0; i < 18; i++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 12), texMat('mud', 0x6a4a2a)); d.rotation.x = PI / 2; d.position.set(u.x - 2.6 + (i % 9) * 0.65, 0.45 + Math.floor(i / 9) * 0.6, u.z + 0.23); d.visible = i < 4; scene.add(d); G.upleWall.push(d); } }
+  // the dangal ground for the tochan: a ring of rope and a white line
+  { const t = FUN.tochan, ln = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 10), new THREE.MeshBasicMaterial({ color: 0xffffff })); ln.rotation.x = -PI / 2; ln.position.set(t.x, 0.05, t.z); world.add(ln); const dirt = roadMesh({ pts: [[t.x - 9, t.z], [t.x + 9, t.z]], w: 10 }, 0.035); world.add(dirt); }
+  // the race start: a banner over the main road
+  { const r = FUN.race, b = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.2), signMat('BAIL GAADI RACE', 'बैल गाड़ी दौड़', '#d8402a')); b.position.set(r.x + 4, 4.2, 74); b.rotation.y = PI / 2; world.add(b); for (const sz of [-1, 1]) { const p2 = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 4.6, 8), texMat('wood', 0x8a6040)); p2.position.set(r.x + 4, 2.3, 74 + sz * 5); world.add(p2); } }
+}
+function setupFunTargets() {
+  T0({ k: 'mela', x: LAY.chaupal.x + 4, z: LAY.chaupal.z + 4, h: 2, r: 4, title: () => '💃 Dhol at the Chowk', acts: () => [{ ico: '💃', label: 'BHANGRA', hint: 'bhangra', fn: startBhangra }] });
+  T0({ k: 'uple', x: FUN.uple.x, z: FUN.uple.z + 1, h: 2, r: 3.4, title: () => `🟤 Uple Wall (💩 ${L.count(S, 'gobar')} gobar)`, acts: () => [{ ico: '🟤', label: 'UPLE', hint: 'uple', dis: L.count(S, 'gobar') < 1, fn: () => doJob({ at: [FUN.uple.x, FUN.uple.z + 1.6], look: [FUN.uple.x, FUN.uple.z], dur: 0.1, done: startUple }) }] });
+  T0({ k: 'race', x: FUN.race.x, z: FUN.race.z, h: 2, r: 3, title: () => '🐂 Bail Gaadi Race', acts: () => [{ ico: '🐂', label: 'RACE', hint: 'race', fn: startRace }] });
+  T0({ k: 'tochan', x: FUN.tochan.x, z: FUN.tochan.z + 6, h: 2, r: 4, title: () => '🚜 Tractor Tochan', acts: () => [{ ico: '🚜', label: 'TOCHAN', hint: 'tochan', fn: startTochan }] });
+}
+// ---- gobar: your cattle leave piles in the dairy shed; collect them ----
+const gobarPiles = [];
+function updateGobar(dt) {
+  const cattle = S.animals.filter(a => a.kind !== 'chicken').length; if (!cattle) return;
+  G.gobarT = (G.gobarT || 20) - dt * cattle; if (G.gobarT > 0 || gobarPiles.length >= 8) return; G.gobarT = 40;
+  const d = LAY.dairy, m = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 6, 0, PI * 2, 0, PI / 2), texMat('mud', 0x5a3a1a)); m.scale.y = 0.5; m.position.set(d.x + rnd(-d.w / 2 + 2, d.w / 2 - 2), 0.02, d.z + rnd(-1, d.d / 2 - 1.5)); scene.add(m); gobarPiles.push(m);
+}
+function collectGobar() {
+  const n = gobarPiles.length; if (!n) { say(me, 'No gobar yet. The cows are busy eating! 🐄', 2); return; } const d = LAY.dairy;
+  doJob({ at: [d.x, d.z + d.d / 2 - 2.5], look: [d.x, d.z], clip: 'pickup', tool: 'basket', dur: Math.min(4, 1.4 + n * 0.3), per: 0.7, ico: '💩', hit: () => { const m = gobarPiles.pop(); if (m) { scene.remove(m); sfx('plop'); } }, done: () => { for (const m of gobarPiles.splice(0)) scene.remove(m); const r = after(L.found(S, 'gobar', { gobar: n }, n)); if (r.ok) { rewardFly({ gobar: n }, d.x, d.z); popText(`+${n} 💩 gobar`, _p.set(me.x, 2.6, me.z), '#d8b070', 24, 1.2); say(me, pick(['Chhee! But useful 😂', 'Khaad bhi, uple bhi! 💪', 'Gobar is gold! 🟤']), 2); } } });
+}
+// ---- uple: slap the gobar on the wall when the ring is just right ----
+function startUple() {
+  const u = FUN.uple; let n = 0, made = 0, ring = 0, dir = 1, wait = 0, spot = G.upleWall.findIndex(d => !d.visible); if (spot < 0) { G.upleWall.forEach((d, i) => d.visible = i < 2); spot = 2; }
+  me.x = u.x; me.z = u.z + 1.4; me.ry = PI; me.stop(); hold(me, null);
+  const total = Math.min(5, L.count(S, 'gobar'));
+  startMini({ label: 'THAP!', cam(P2, Lk) { P2.set(u.x + 2.2, 2.4, u.z + 4.6); Lk.set(u.x - 0.5, 0.9, u.z); },
+    tap() { if (wait > 0 || n >= total) return; n++; wait = 0.7; me.a.play('throw'); const e = Math.abs(ring - 0.72), q = e < 0.08 ? 'perfect' : e < 0.18 ? 'good' : 'miss';
+      if (q === 'miss') { sfx('plop'); popText(pick(['SPLAT! 😂', 'Arre! Gobar on your kurta! 🤣', 'Oops! 💩']), _p.set(u.x, 2, u.z + 1), '#d8a070', 26, 1); E.shake = 0.15; puff(_p.set(me.x, 1.4, me.z), 14, 0x5a3a1a, { size: 0.3, speed: 3, life: 0.7, grav: 8 }); L.found(S, 'gobarSplat', {}, 0); S.inv.gobar = Math.max(0, L.count(S, 'gobar') - 1); }
+      else { sfx('thud'); vib(25); const r = after(L.found(S, 'uple', { uple: 1 }, q === 'perfect' ? 4 : 2)); S.inv.gobar = Math.max(0, L.count(S, 'gobar') - 1); made++; const d = G.upleWall[(spot++) % G.upleWall.length]; d.visible = true; popText(q === 'perfect' ? 'PERFECT UPLA! 🟤✨' : 'Thap! 🟤', _p.set(d.position.x, d.position.y + 0.8, d.position.z), '#ffe066', q === 'perfect' ? 28 : 22, 0.9); puff(_p.copy(d.position), 8, 0x6a4a2a, { size: 0.15, speed: 2, life: 0.5, grav: 6 }); if (r && r.ok) hudRes(); }
+      if (n >= total) setTimeout(() => { banner(`🟤 ${made} uple made!`, made ? 'They dry in the sun. Sell them at the mandi!' : 'Practice! Tap when the ring is green.', 2.2); endMini(); }, 900); },
+    update(dt) { wait = Math.max(0, wait - dt); ring += dir * dt * 0.9; if (ring > 1) { ring = 1; dir = -1; } if (ring < 0) { ring = 0; dir = 1; } me.a.update(dt); if (wait <= 0 && me.a.clip === 'throw') me.a.play('idle');
+      gameMsg(`🟤 Uple: <b>${made}</b> · gobar left: ${Math.max(0, total - n)}<div class="meter"><i style="left:${ring * 100}%"></i><b style="left:64%;width:16%"></b></div>`); },
+    cleanup() { me.z = u.z + 2.2; } });
+  gameMsg('Tap <b>THAP!</b> when the marker is in the green'); music('chill');
+}
+// ---- bhangra: tap DHOL on the beat; the whole chowk dances with you ----
+function startBhangra() {
+  const c = LAY.chaupal, bpm = 132, beat = 60 / bpm, notes = []; let t = -2.2, score = 0, combo = 0, best = 0, hits = 0;
+  for (let i = 0; i < 40; i++) notes.push({ t: i * beat * (i % 8 === 7 ? 1.5 : 1) + Math.floor(i / 8) * beat * 0.5, done: 0 }); for (let i = 1; i < notes.length; i++) notes[i].t = notes[i - 1].t + beat * ((i % 4 === 3) ? 0.5 : 1);
+  me.x = c.x + 2; me.z = c.z + 6; me.ry = 0; me.stop(); hold(me, null);
+  const dancers = [...npcs, ...extras.filter(v => !v.kid)].filter(v => Math.hypot(v.x - c.x, v.z - c.z) < 60).slice(0, 6);
+  dancers.forEach((v, i) => { v.stop(); v.x = me.x + Math.cos(i / dancers.length * PI * 2) * 3.4; v.z = me.z + Math.sin(i / dancers.length * PI * 2) * 3.4; v.dancing = 1; });
+  startMini({ label: 'DHOL!', cam(P2, Lk) { P2.set(me.x + Math.sin(G.t * 0.3) * 7, 3.6, me.z + 7.5); Lk.set(me.x, 1.3, me.z); },
+    tap() { const n = notes.find(q => !q.done && Math.abs(q.t - t) < 0.22); sfx('thud'); if (!n) { combo = 0; return; } n.done = 1; const e = Math.abs(n.t - t), q = e < 0.08 ? 'PERFECT' : 'GOOD'; hits++; combo++; best = Math.max(best, combo); score += (q === 'PERFECT' ? 100 : 50) * (1 + Math.floor(combo / 8) * 0.5);
+      popText(combo > 4 && combo % 5 === 0 ? pick(['BALLE BALLE! 🔥', 'HOYE! 💃', 'CHAK DE! 🥁']) : q, _p.set(me.x, 2.6, me.z), q === 'PERFECT' ? '#ffe066' : '#ffffff', q === 'PERFECT' ? 26 : 20, 0.6); if (q === 'PERFECT') puff(_p.set(me.x, 2, me.z), 6, 0xffd23f, { size: 0.2, speed: 3, life: 0.5, grav: 3 }); },
+    update(dt) { t += dt; for (const n of notes) if (!n.done && t - n.t > 0.22) { n.done = 2; combo = 0; }
+      me.ry += dt * 1.2; me.a.play('dance'); me.a.update(dt); me.a.obj.position.set(me.x, 0, me.z); me.a.obj.rotation.y = me.ry; for (const v of dancers) { v.a.play('dance'); v.ry += dt * 0.8; v.a.obj.rotation.y = v.ry; v.a.update(dt); }
+      const shown = notes.filter(n => !n.done && n.t - t < 2.4 && n.t - t > -0.3).map(n => `<span class="nt" style="left:${18 + (n.t - t) / 2.4 * 80}%">🥁</span>`).join('');
+      gameMsg(`💃 Score <b>${Math.round(score)}</b> · combo x${combo}<div class="lane"><span class="hitring"></span>${shown}</div>`);
+      if (notes.every(n => n.done) && t > notes[notes.length - 1].t + 0.6) { const k = hits / notes.length, coins = Math.round(score / 40); notes.length = 0; const r = after(k >= 0.5 ? L.found(S, 'bhangra', { coins }, 20) : L.found(S, 'bhangraTry', { coins: Math.round(coins / 2) }, 5)); if (r && r.ok) rewardFly({ coins: k >= 0.5 ? coins : Math.round(coins / 2) }, me.x, me.z); banner(k >= 0.8 ? '🔥 BALLE BALLE!' : k >= 0.5 ? '💃 Great bhangra!' : '😅 Again!', `${hits}/40 on the beat · best combo ${best}`, 2.4); sfx(k >= 0.5 ? 'crowd' : 'pop'); if (k >= 0.5) confetti(me.x, me.z, 50); setTimeout(endMini, 1200); } },
+    cleanup() { for (const v of dancers) { v.dancing = 0; v.a.play('idle'); } } });
+  music('mela'); sfx('crowd'); gameMsg('Tap <b>DHOL!</b> when a 🥁 reaches the ring');
+}
+// ---- the bullock cart race on the main road: tap in the green to make your bulls run ----
+function startRace() {
+  if (aiTractor) aiTractor.obj.visible = false; const z0 = 74, lanes = [z0 - 3, z0, z0 + 3], x0 = FUN.race.x + 6, x1 = x0 + 150;
+  const carts = lanes.map((z, i) => { const c = V.bullockCart(() => A.animal('bull', [0xf4f0e8, 0x8a5a3a, 0x3a3a3a][i])); Object.assign(c, { x: x0, z, ry: PI / 2, speed: 0, steer: 0, me: i === 1, pow: 2.4 + i * 0.15, name: ['Sukha', 'You', 'Bittu'][i] }); c.obj.position.set(c.x, 0, z); c.obj.rotation.y = PI / 2; scene.add(c.obj); return c; });
+  const mine = carts[1]; me.stop(); hold(me, null); let t = -3, bar = 0, dir = 1, boost = 0, done = false, place = 0;
+  startMini({ label: 'CHABUK!', cam(P2, Lk) { const f = mine; P2.set(f.x - 9, 4.2, f.z + 6.5); Lk.set(f.x + 6, 1, f.z); },
+    tap() { if (t < 0 || done) return; const good = bar > 0.62 && bar < 0.86; if (good) { boost = 1.6; sfx('whoosh'); popText(pick(['CHAL BHOLA! 🐂', 'TEZ! 💨', 'SHABASH! 🔥']), _p.set(mine.x, 3, mine.z), '#ffe066', 22, 0.6); } else { mine.speed *= 0.75; sfx('bonk'); popText('Bulls are angry! 😤', _p.set(mine.x, 3, mine.z), '#ffffff', 18, 0.6); } },
+    update(dt) { t += dt; bar += dir * dt * 1.3; if (bar > 1) { bar = 1; dir = -1; } if (bar < 0) { bar = 0; dir = 1; } boost = Math.max(0, boost - dt);
+      if (t < 0) { gameMsg(`🐂 Get ready… <b>${Math.ceil(-t)}</b>`); if (Math.abs(t + 0.02) < dt) sfx('go'); }
+      for (const c of carts) { const want = t < 0 ? 0 : c.me ? 2.2 + (boost > 0 ? 3.6 : 0) : c.pow + Math.sin(t * 0.7 + c.z) * 0.6 + (Math.random() < 0.01 ? 2 : 0); c.speed += (want - c.speed) * Math.min(1, dt * 1.8); if (!done) c.x += c.speed * dt; for (const w of c.wheels) w.w.rotation.x += c.speed * dt / w.r; for (const b of c.bulls) { b.play(c.speed > 3.4 ? 'run' : c.speed > 0.2 ? 'walk' : 'idle'); b.update(dt * Math.max(0.7, c.speed / 2.4)); } c.obj.position.set(c.x, 0, c.z); if (Math.random() < dt * c.speed * 0.6) puff(_p.set(c.x - 2.5, 0.3, c.z), 1, 0xc8b090, { size: 0.9, speed: 0.8, life: 0.9, grav: -0.3 }); }
+      mine.seat.getWorldPosition(_p); me.x = _p.x; me.z = _p.z; me.y = _p.y - 0.55; me.ry = PI / 2; me.a.obj.position.set(_p.x, me.y, _p.z); me.a.obj.rotation.y = PI / 2; me.a.play('drive'); me.a.update(dt);
+      const order = [...carts].sort((a, b) => b.x - a.x); place = order.indexOf(mine) + 1;
+      if (!done && t > 0) gameMsg(`🐂 ${['1st 🥇', '2nd 🥈', '3rd 🥉'][place - 1]} · ${Math.max(0, Math.round(x1 - mine.x))} m to the finish<div class="meter"><i style="left:${bar * 100}%"></i><b style="left:62%;width:24%"></b></div>`);
+      const win = carts.find(c => c.x >= x1); if (win && !done) { done = true; const won = win === mine; const r = after(won ? L.found(S, 'cartrace', { coins: 150 }, 40) : L.found(S, 'cartraceTry', { coins: 20 }, 8)); if (r && r.ok) rewardFly({ coins: won ? 150 : 20 }, mine.x, mine.z); banner(won ? '🏆 YOU WON THE RACE!' : `${win.name} won! 😤`, won ? 'The whole village cheers! 🎉' : 'Tap only in the green. Try again!', 2.6); sfx(won ? 'fanfare' : 'sad'); if (won) confetti(mine.x, mine.z, 60); setTimeout(endMini, 2200); } },
+    cleanup() { for (const c of carts) scene.remove(c.obj); if (aiTractor) aiTractor.obj.visible = true; me.y = 0; me.x = mine.x; me.z = 69; } });
+  music('mela'); gameMsg('Tap <b>CHABUK!</b> when the marker is in the green');
+}
+// ---- tractor tochan: your tractor and Sukha's, chained back to back; tap GAS fast to pull him over the line ----
+function startTochan() {
+  const g = FUN.tochan, mineV = VEH.find(v => v.kind === 'tractor'); if (!mineV) return; const save = { x: mineV.x, z: mineV.z, ry: mineV.ry };
+  const rival = V.tractor(0x2a5ad8); scene.add(rival.obj); const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 6), new THREE.MeshLambertMaterial({ color: 0x5a5a5a })); chain.rotation.z = PI / 2; scene.add(chain);
+  let p = 0, t = -3, taps = 0, rate = 0, done = false;
+  const place = () => { const off = p * 4; mineV.x = g.x + 3.2 + off; mineV.z = g.z; mineV.ry = PI / 2; rival.obj.position.set(g.x - 3.2 + off, 0, g.z); rival.obj.rotation.y = -PI / 2; mineV.obj.position.set(mineV.x, 0, mineV.z); mineV.obj.rotation.y = PI / 2; chain.position.set(g.x + off, 0.6, g.z); chain.scale.y = 3.0; };
+  place(); me.stop(); hold(me, null);
+  startMini({ label: 'GAS!', cam(P2, Lk) { P2.set(g.x + p * 4, 5, g.z + 11); Lk.set(g.x + p * 4, 1.2, g.z); },
+    tap() { if (t < 0 || done) return; taps++; sfx('pop'); puff(_p.set(mineV.x - 0.4, 2.6, mineV.z), 2, 0x4a4a4a, { size: 0.6, speed: 0.8, life: 0.8, grav: -1 }); },
+    update(dt) { t += dt; G.tapLog = (G.tapLog || []).filter(x => t - x < 1); for (let i = 0; i < taps; i++) G.tapLog.push(t); rate += (G.tapLog.length - rate) * Math.min(1, dt * 4); taps = 0;
+      if (t < 0) gameMsg(`🚜 Sukha's blue tractor vs yours… <b>${Math.ceil(-t)}</b>`);
+      else if (!done) { const rv = 4.4 + Math.sin(t * 1.3) * 1.2 + (t > 10 ? 0.8 : 0); p += (rate - rv) * dt * 0.09; p = clamp(p, -1, 1); for (const w of [...mineV.wheels, ...rival.wheels]) w.w.rotation.x += dt * 6; if (Math.random() < dt * 10) puff(_p.set(g.x + p * 4 + rnd(-4, 4), 0.3, g.z + rnd(-1, 1)), 1, 0xc8b090, { size: 1, speed: 1.4, life: 0.9, grav: -0.3 });
+        gameMsg(`<div class="tug"><span>SUKHA</span><div class="bar"><i style="left:${50 + p * 50}%"></i></div><span>YOU</span></div>Tap <b>GAS!</b> as fast as you can!`);
+        if (p >= 1 || p <= -1 || t > 30) { done = true; const won = p > 0; const r = after(won ? L.found(S, 'tochan', { coins: 200 }, 50) : L.found(S, 'tochanTry', { coins: 20 }, 8)); if (r && r.ok) rewardFly({ coins: won ? 200 : 20 }, g.x, g.z); banner(won ? '🏆 TOCHAN CHAMPION!' : '😤 Sukha won this time!', won ? 'Your tractor is the strongest in the village!' : 'Tap faster! Try again.', 2.6); sfx(won ? 'fanfare' : 'sad'); sfx('crowd', 0.2); if (won) confetti(g.x, g.z, 60); setTimeout(endMini, 2200); } }
+      place(); mineV.seat.getWorldPosition(_p); me.x = _p.x; me.z = _p.z; me.y = _p.y - 0.55; me.a.obj.position.set(_p.x, me.y, _p.z); me.a.obj.rotation.y = PI / 2; me.a.play('drive'); me.a.update(dt); },
+    cleanup() { scene.remove(rival.obj); scene.remove(chain); Object.assign(mineV, save); mineV.obj.position.set(save.x, 0, save.z); mineV.obj.rotation.y = save.ry; me.y = 0; me.x = g.x; me.z = g.z + 7; } });
+  music('mela'); sfx('crowd'); gameMsg('Tap <b>GAS!</b> fast to pull Sukha over the line');
+}
+// ---- the Bullet: ride 150 m for the mission ----
+function trackBike(dt) { if (!veh || veh.kind !== 'bike') return; G.bikeDist = (G.bikeDist || 0) + Math.abs(veh.speed) * dt; if (G.bikeDist > 150 && !G.bikeDone) { G.bikeDone = 1; after(L.event(S, 'bike'), 'Dug-dug-dug! 🏍️'); } }
+
+// ---------------- inside your home: a room you furnish (bed, sofa, TV, almirah, cooler, fridge, rug, fan, walls, floor) ----------------
+const FURN = {
+  floor: ['🟫 Floor', [['mud', 'Mud lipai', 0], ['tiles', 'White tiles', 80], ['mosaic', 'Mosaic', 120]]],
+  bed: ['🛏️ Bed', [['charpai', 'Charpai', 0], ['double', 'Double bed', 300], ['royal', 'Royal bed', 600]]],
+  sofa: ['🛋️ Sofa', [['none', 'None', 0], ['diwan', 'Diwan', 150], ['sofa', 'Sofa set', 400]]],
+  tv: ['📺 TV', [['none', 'None', 0], ['old', 'Old TV', 100], ['led', 'LED TV', 500]]],
+  almirah: ['🚪 Almirah', [['none', 'None', 0], ['steel', 'Steel almirah', 200], ['wood', 'Wooden almirah', 350]]],
+  cool: ['❄️ Cooling', [['none', 'None', 0], ['cooler', 'Desert cooler', 150], ['ac', 'AC', 700]]],
+  fridge: ['🧊 Fridge', [['none', 'None', 0], ['fridge', 'Fridge', 400]]],
+  rug: ['🧶 Rug', [['none', 'None', 0], ['red', 'Red rug', 60], ['blue', 'Blue rug', 60], ['durrie', 'Durrie', 90]]],
+  fan: ['🌀 Fan', [['white', 'White fan', 0], ['gold', 'Golden fan', 80]]],
+};
+const FURN0 = { wall: '#f4e6c8', floor: 'mud', bed: 'charpai', sofa: 'none', tv: 'none', almirah: 'none', cool: 'none', fridge: 'none', rug: 'none', fan: 'white' };
+const ROOM = { x: 0, y: -60, z: 0 };
+const furnOf = f => ({ ...FURN0, ...(f || {}) });
+function furnCost(a, b) { let c = a.wall !== b.wall ? 30 : 0; for (const k in FURN) if (a[k] !== b[k]) c += (FURN[k][1].find(o => o[0] === b[k]) || [0, 0, 0])[2]; return c; }
+const fm = (c, o) => new THREE.MeshLambertMaterial({ color: c, ...o });
+function furnTex(kind) { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  if (kind === 'tiles') { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) % 2 ? '#f4f4f0' : '#e0e4e8'; x.fillRect(i * 32, j * 32, 32, 32); } x.strokeStyle = '#c0c4c8'; for (let i = 0; i <= 4; i++) { x.beginPath(); x.moveTo(i * 32, 0); x.lineTo(i * 32, 128); x.moveTo(0, i * 32); x.lineTo(128, i * 32); x.stroke(); } }
+  else if (kind === 'mosaic') { for (let i = 0; i < 400; i++) { x.fillStyle = ['#c84a3a', '#f4e8d0', '#3a6a9a', '#e8b040', '#2a2a2a'][i % 5]; x.fillRect(Math.random() * 128, Math.random() * 128, 6, 6); } }
+  else { x.fillStyle = '#b8906a'; x.fillRect(0, 0, 128, 128); x.strokeStyle = 'rgba(90,60,30,.35)'; x.lineWidth = 3; for (let i = 0; i < 18; i++) { x.beginPath(); x.arc(Math.random() * 128, Math.random() * 128, 20 + Math.random() * 30, 0, 3); x.stroke(); } }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 3); t.colorSpace = THREE.SRGBColorSpace; return t; }
+function buildRoom(f) {
+  const g = new THREE.Group(), W = 9, D = 7, H = 3.4, B = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  const wm = fm(f.wall); B(W, 0.1, D, fm(0xffffff, { map: furnTex(f.floor) }), 0, -0.05, 0); B(W, 0.1, D, fm(0xf8f4ec), 0, H, 0); B(W, H, 0.15, wm, 0, H / 2, -D / 2); B(0.15, H, D, wm, -W / 2, H / 2, 0); B(0.15, H, D, wm, W / 2, H / 2, 0);
+  B(W, 0.3, 0.17, fm(0x8a5a3a), 0, 0.15, -D / 2 + 0.02);   // skirting
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.3), fm(0x9ad0f0, { emissive: 0x4a7aa0 })); win.position.set(1.5, 2, -D / 2 + 0.09); g.add(win); B(1.8, 0.1, 0.12, fm(0x6a4a2a), 1.5, 1.32, -D / 2 + 0.1);
+  { const fr = B(0.9, 0.7, 0.05, fm(0xc89a3a), -2.4, 2.3, -D / 2 + 0.1); void fr; const ph = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.55), fm(0xe86a2a, { emissive: 0x3a1a0a })); ph.position.set(-2.4, 2.3, -D / 2 + 0.135); g.add(ph); }
+  // the bed (left back)
+  if (f.bed === 'charpai') { const c2 = charpai(); c2.scale.setScalar(1.15); c2.position.set(-2.8, 0, -1.8); g.add(c2); }
+  else { const royal = f.bed === 'royal', wood = fm(royal ? 0x6a2a1a : 0x8a5a3a); B(2.2, 0.45, 2.4, wood, -2.9, 0.25, -1.9); B(2.0, 0.22, 2.2, fm(royal ? 0xd8b0e8 : 0xf4e8e0), -2.9, 0.58, -1.9); B(2.2, royal ? 1.5 : 1.0, 0.12, wood, -2.9, royal ? 0.95 : 0.7, -3.1); B(0.6, 0.15, 0.4, fm(0xffffff), -3.4, 0.75, -2.7); B(0.6, 0.15, 0.4, fm(0xffffff), -2.4, 0.75, -2.7); B(2.05, 0.04, 1.4, fm(royal ? 0xe83a6a : 0x3a8ad8), -2.9, 0.7, -1.4); if (royal) for (const sx of [-1, 1]) B(0.1, 2.2, 0.1, fm(0xe8b040), -2.9 + sx * 1.05, 1.1, -0.75); }
+  // sofa (right)
+  if (f.sofa === 'diwan') { B(2.4, 0.45, 0.9, fm(0x8a5a3a), 3.2, 0.23, 0.2); B(2.3, 0.15, 0.85, fm(0xe8402a), 3.2, 0.52, 0.2); for (let i = 0; i < 3; i++) B(0.5, 0.35, 0.18, fm([0xffd23f, 0x2a8ad8, 0x3ad84a][i]), 2.5 + i * 0.7, 0.75, -0.15); }
+  if (f.sofa === 'sofa') { const sm = fm(0x7a3a8a); B(2.6, 0.45, 0.9, sm, 3.0, 0.25, 0.6); B(2.6, 0.7, 0.2, sm, 3.0, 0.7, 1.0); for (const sx of [-1, 1]) B(0.2, 0.65, 0.9, sm, 3.0 + sx * 1.3, 0.45, 0.6); }
+  // TV (back right)
+  if (f.tv === 'old') { B(1.1, 0.6, 0.6, fm(0x6a4a2a), 2.4, 0.3, -3.0); B(0.8, 0.65, 0.6, fm(0x2a2a2e), 2.4, 0.95, -3.0); const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.45), fm(0x5a8ab0, { emissive: 0x2a4a6a })); sc.position.set(2.4, 0.97, -2.69); g.add(sc); }
+  if (f.tv === 'led') { B(1.8, 0.5, 0.45, fm(0xf4f0e8), 2.4, 0.25, -3.1); B(1.7, 0.95, 0.06, fm(0x111114), 2.4, 1.75, -3.35); const sc = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.85), fm(0x3aa0e8, { emissive: 0x2a6aa8 })); sc.position.set(2.4, 1.75, -3.31); g.add(sc); }
+  // almirah (left wall)
+  if (f.almirah !== 'none') { const am = f.almirah === 'steel' ? new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.6, roughness: 0.4 }) : fm(0x7a4a2a); B(0.6, 2.1, 1.2, am, -4.1, 1.05, 1.2); B(0.02, 1.9, 0.02, fm(0x2a2a2a), -3.79, 1.05, 1.2); }
+  // cooling
+  if (f.cool === 'cooler') { B(0.8, 1.1, 0.7, fm(0xe8dcc0), 3.9, 0.55, -1.6); B(0.6, 0.6, 0.02, fm(0x8a7a5a), 3.9, 0.7, -1.24); }
+  if (f.cool === 'ac') { B(1.2, 0.35, 0.3, fm(0xffffff), 0, 2.85, -3.3); }
+  if (f.fridge === 'fridge') B(0.75, 1.7, 0.7, fm(0xc82a2a), 4.0, 0.85, 2.4);
+  if (f.rug !== 'none') { const rg = new THREE.Mesh(new THREE.PlaneGeometry(3, 2), fm(f.rug === 'red' ? 0xc82a3a : f.rug === 'blue' ? 0x2a4aa8 : 0xe8a040)); rg.rotation.x = -PI / 2; rg.position.set(0.3, 0.02, 0.4); rg.receiveShadow = true; g.add(rg); if (f.rug === 'durrie') for (let i = 0; i < 5; i++) { const s2 = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.12), fm([0xc82a3a, 0x2a6a3a, 0x2a4aa8][i % 3])); s2.rotation.x = -PI / 2; s2.position.set(0.3, 0.025, -0.4 + i * 0.4); g.add(s2); } }
+  // the ceiling fan
+  { const fan = new THREE.Group(), cm = f.fan === 'gold' ? new THREE.MeshStandardMaterial({ color: 0xe8b040, metalness: 0.7, roughness: 0.3 }) : fm(0xf4f4f0); const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.15, 12), cm); fan.add(hub); for (let i = 0; i < 3; i++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.02, 0.18), cm); bl.position.x = 0.6; const pv = new THREE.Group(); pv.rotation.y = i * PI * 2 / 3; pv.add(bl); fan.add(pv); } const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6), cm); rod.position.y = 0.3; fan.add(rod); fan.position.set(0, H - 0.6, 0); g.add(fan); g.userData.fan = fan; }
+  const lamp = new THREE.PointLight(0xfff0d8, 2.2, 14); lamp.position.set(0, H - 0.3, 0.5); g.add(lamp);
+  g.position.set(ROOM.x, ROOM.y, ROOM.z); return g;
+}
+function goInside() {
+  if (!S.house) { say(me, 'Repair the house first! 🔨', 2); return; } closeBubble(); cancelJobs();
+  const orig = furnOf(S.furn), draft = { ...orig }; G.inside = { ...ROOM, orig, draft, tab: 'bed', back: { x: me.x, z: me.z, ry: me.ry }, room: null }; camS.yaw = 0;
+  me.x = ROOM.x - 0.8; me.z = ROOM.z + 0.8; me.ry = 0.4; me.a.obj.position.set(me.x, ROOM.y, me.z); me.y = ROOM.y; me.fixY = 1;
+  $('hud').classList.add('designing'); redoRoom(); drawRoomSheet(); sfx('pop');
+}
+function redoRoom() { const g = G.inside; if (g.room) scene.remove(g.room); g.room = buildRoom(g.draft); scene.add(g.room); }
+function leaveInside(saveIt) {
+  const g = G.inside; if (!g) return;
+  if (saveIt) { const cost = furnCost(g.orig, g.draft), r = after(L.furnish(S, g.draft, cost)); if (!r.ok) return; sfx('kaching'); popText(cost ? `Sundar ghar! −🪙${cost}` : 'Saved!', _p.set(me.x, ROOM.y + 2.4, me.z), '#ffe066', 26, 1.4); }
+  setTimeout(() => { if (g.room) scene.remove(g.room); }, saveIt ? 900 : 0); G.inside = null; me.fixY = 0; me.x = g.back.x; me.z = g.back.z; me.ry = g.back.ry; me.y = 0; $('sheet').classList.remove('show'); $('hud').classList.remove('designing'); camS.yaw = PI;
+}
+function drawRoomSheet() {
+  const g = G.inside, d = g.draft, T = g.tab, tabs = [['wall', '🎨 Walls'], ...Object.entries(FURN).map(([k, v]) => [k, v[0]])];
+  const body = T === 'wall' ? `<h4>Wall colour (🪙30)</h4><div class="sw">${WALLS.map(c => `<button class="swatch ${d.wall === c ? 'on' : ''}" data-f="wall" data-v="${c}" style="background:${c}"></button>`).join('')}</div>` : `<div class="opts">${FURN[T][1].map(([v, n, p]) => `<button class="${d[T] === v ? 'on' : ''}" data-f="${T}" data-v="${v}">${n}<small>${g.orig[T] === v ? 'yours' : p ? '🪙' + p : 'free'}</small></button>`).join('')}</div>`;
+  const cost = furnCost(g.orig, d);
+  $('sheet').innerHTML = `<div class="hd"><b>🛋️ Ghar ke andar · My room</b><span>🪙 ${S.coins}</span></div><div class="tabs">${tabs.map(([k, n]) => `<button class="${k === T ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div><div class="bd">${body}</div><div class="ft"><button class="btn small" id="dNo">GO OUT</button><button class="btn green" id="dOk" ${cost > S.coins ? 'disabled' : ''}>SAVE · 🪙${cost}</button></div>`;
+  $('sheet').classList.add('show');
+  $('sheet').querySelectorAll('[data-tab]').forEach(e => e.onclick = () => { sfx('pop'); g.tab = e.dataset.tab; drawRoomSheet(); });
+  $('sheet').querySelectorAll('[data-f]').forEach(e => e.onclick = () => { sfx('pop'); d[e.dataset.f] = e.dataset.v; drawRoomSheet(); redoRoom(); });
+  $('dNo').onclick = () => { sfx('pop'); leaveInside(false); }; $('dOk').onclick = () => leaveInside(true);
+}
+function updateInside(dt) { const g = G.inside; if (!g || !g.room) return; g.room.userData.fan.rotation.y += dt * 9; me.a.play('idle'); me.a.update(dt); me.a.obj.position.set(me.x, ROOM.y, me.z); me.a.obj.rotation.y = me.ry; }
 
 // ---------------- the guide: always ONE clear next step, a GO button that does it, and a yellow path on the ground ----------------
 const WORK = { clear: ['tractor', 'plough', 'Plough'], plant: ['tractor', 'seeder', 'Sow'], harvest: ['harvester', null, 'Harvest'] };
@@ -831,8 +1076,8 @@ function autoDrive(v, dt) {
 }
 
 // the next step, in plain words
-const placeName = t => t.plot !== undefined ? `Field ${t.plot + 1}` : t.k === 'tubewell' ? 'the Tube-well 💧' : t.k === 'pen' ? 'the Dairy Shed 🐄' : t.k === 'poultry' ? 'the Poultry Farm 🐔' : t.k === 'house' ? 'your House 🏠' : t.k === 'wood' ? 'the Wood Yard 🪓' : t.k === 'quarry' ? 'the Stone Quarry ⛏️' : t.k === 'stall' ? "Mohan's Stall 🛒" : t.k === 'mandi' ? 'the Krishi Mandi ⚖️' : t.k === 'dairyShop' ? 'the Milk Centre 🥛' : t.k === 'well' ? 'the Well 🪣' : t.k === 'veh_tractor' ? 'the red Tractor 🚜' : t.k === 'veh_harvester' ? 'the green Combine 🌾' : t.k === 'veh_cart' ? 'the Bullock Cart 🐂' : (t.title ? t.title().split(':')[0].split('(')[0].trim() : 'there');
-const VNAME = { tractor: 'the red Tractor 🚜', harvester: 'the green Combine 🌾', cart: 'the Bullock Cart 🐂' };
+const placeName = t => t.plot !== undefined ? `Field ${t.plot + 1}` : t.k === 'tubewell' ? 'the Tube-well 💧' : t.k === 'pen' ? 'the Dairy Shed 🐄' : t.k === 'poultry' ? 'the Poultry Farm 🐔' : t.k === 'house' ? 'your House 🏠' : t.k === 'wood' ? 'the Wood Yard 🪓' : t.k === 'quarry' ? 'the Stone Quarry ⛏️' : t.k === 'stall' ? "Mohan's Stall 🛒" : t.k === 'mandi' ? 'the Krishi Mandi ⚖️' : t.k === 'dairyShop' ? 'the Milk Centre 🥛' : t.k === 'well' ? 'the Well 🪣' : t.k === 'veh_tractor' ? 'the red Tractor 🚜' : t.k === 'veh_harvester' ? 'the green Combine 🌾' : t.k === 'veh_cart' ? 'the Bullock Cart 🐂' : t.k === 'veh_bike' ? 'the Bullet Bike 🏍️' : t.k === 'mela' ? 'the Chowk 💃' : t.k === 'uple' ? 'the Uple Wall 🟤' : t.k === 'race' ? 'the Race Start 🐂' : t.k === 'tochan' ? 'the Dangal Ground 🚜' : (t.title ? t.title().split(':')[0].split('(')[0].trim() : 'there');
+const VNAME = { tractor: 'the red Tractor 🚜', harvester: 'the green Combine 🌾', cart: 'the Bullock Cart 🐂', bike: 'the Bullet Bike 🏍️' };
 const metres = (x, z) => Math.round(Math.hypot(x - (veh || me).x, z - (veh || me).z));
 // the step when you are on foot
 function footStep(t) {
@@ -846,8 +1091,8 @@ function footStep(t) {
 function guideStep() {
   const Qc = L.quest(S);
   if (!Qc) return { ic: '🏆', tx: 'All missions done! Farm, sell and build your dream village.' };
-  if (Qc.goal.ev === 'build') { const B = BUILDINGS[Qc.goal.id]; if (veh) return { ic: '🚪', tx: 'Next you build something. Get off first.', go: exitVeh, gl: '🚪 GET OFF' }; return { ic: '🔨', tx: `Build a ${B ? B.name : 'house for a family'}. Press the button, choose it, then place it.`, go: () => openBuild(B ? B.cat : 'Homes'), gl: '🔨 OPEN BUILD' }; }
   const t = questTarget();
+  if (Qc.goal.ev === 'build') { const B = BUILDINGS[Qc.goal.id]; if (veh) return { ic: '🚪', tx: 'Next you build something. Get off first.', go: exitVeh, gl: '🚪 GET OFF' }; if (!t) return { ic: '🔨', tx: `Build a ${B ? B.name : 'house'}.`, go: () => openBuild(B ? B.cat : 'Homes'), gl: '🔨 OPEN BUILD' }; const f = footStep(t); if (f.far) f.tx = `Build a ${B ? B.name : 'house for a new family'}: go to the empty plot ${t.k.slice(5).toUpperCase()} (yellow arrow).`; else f.tx = `This plot is empty. Press 🔨 BUILD HERE and choose a ${B ? B.name : 'house'}.`; return f; }
   if (veh) {
     const v = veh, J = (v.kind === 'tractor' || v.kind === 'harvester') ? fieldJob(v) : null;
     const fieldTask = t && t.plot !== undefined, machineTask = Qc.target === 'tractor' || Qc.target === 'combine';
@@ -858,8 +1103,9 @@ function guideStep() {
       return { ic: '🚜', tx: `You are in Field ${F.i + 1}! Hold GAS and drive over all of it (${pct}%), or press AUTO.`, go: () => autoStart(v), gl: '🧭 AUTO ' + w.toUpperCase() };
     }
     if ((v.kind === 'cart' || v.impl === 'trolley') && t && t.k === 'mandi') return Math.hypot(LAY.mandi.x - v.x, LAY.mandi.z - v.z) < 14 ? { ic: '🚪', tx: 'You reached the Mandi! Get off and sell.', go: exitVeh, gl: '🚪 GET OFF' } : { ic: '🐂', tx: 'Take the cart to the Krishi Mandi (yellow arrow), or let it go by itself.', go: () => autoStart(v), gl: `🧭 AUTO DRIVE · ${metres(LAY.mandi.x, LAY.mandi.z)} m` };
+    if (v.kind === 'bike' && Qc.target === 'bike') return { ic: '🏍️', tx: `Vroom! Ride around the village: ${Math.max(0, Math.round(150 - (G.bikeDist || 0)))} m more. Hold GAS, steer with ◀ ▶.`, wait: 1 };
     // the right machine for this task is another one
-    const need = Qc.target === 'tractor' ? 'tractor' : Qc.target === 'combine' ? 'harvester' : null;
+    const need = Qc.target === 'tractor' ? 'tractor' : Qc.target === 'combine' ? 'harvester' : Qc.target === 'bike' ? 'bike' : null;
     if (need && need !== v.kind) return { ic: '🔁', tx: `Wrong vehicle! This task needs ${VNAME[need]}. Get off and go to it.`, go: exitVeh, gl: '🚪 GET OFF' };
     if (fieldTask) { const a = L.plotAction(S.plots[t.plot], now()); const why = a === 'water' ? 'Watering is done by hand with a can.' : a === 'harvest' ? (v.kind === 'tractor' ? 'The tractor cannot harvest. Use the Combine, or your hands.' : '') : a === 'plant' && v.kind === 'harvester' ? 'The combine cannot sow. Use the tractor, or your hands.' : ''; return { ic: '🚪', tx: `${why || 'This step is done on foot.'} Get off first.`, go: exitVeh, gl: '🚪 GET OFF' }; }
     if (!t) return { ic: '🚪', tx: 'Nice drive! Nothing to do with this vehicle now. Get off.', go: exitVeh, gl: '🚪 GET OFF' };
@@ -951,6 +1197,7 @@ function questTarget() {
   const plotWith = acts => { const AF = veh && veh.auto && veh.auto.F; if (AF && acts.includes(L.plotAction(S.plots[AF.i], t))) return { ...T('plot' + AF.i), hint: '' }; let best = null, bd = 1e9; LAY.fields.forEach(([x, z], i) => { const a = L.plotAction(S.plots[i], t); if (!acts.includes(a)) return; const d = Math.hypot(x - me.x, z - me.z); if (d < bd) { bd = d; best = { ...T('plot' + i), hint: { clear: 'clear', plant: 'plant_wheat', water: 'water_plot', harvest: 'harvest' }[a] }; } }); return best; };
   const growing = () => S.plots.some(p => L.plotAction(p, t) === 'growing');
   const water = p => p && p.hint === 'water_plot' && L.count(S, 'water') < 3 ? { ...T('tubewell'), hint: 'water' } : p;
+  if (Qc.goal.ev === 'build') { const B = BUILDINGS[Qc.goal.id], kind = B ? B.plot : 'home', P = freePlots().filter(q => q.kind === kind).sort((a, c) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(c.x - me.x, c.z - me.z))[0]; const pt = P && T('plot_' + P.id); return pt ? { ...pt, hint: 'buildplot' } : null; }
   switch (Qc.target) {
     case 'house': return Qc.id === 'q1' ? { ...T('house'), hint: 'reach' } : need(REPAIRS.house.cost) || { ...T('house'), hint: 'repair' };
     case 'well': return need(REPAIRS.well.cost) || { ...T('well'), hint: 'repair' };
@@ -961,6 +1208,12 @@ function questTarget() {
     case 'combine': { const ripe = plotWith(['harvest']); if (!ripe) return water(plotWith(['water'])) || (growing() ? null : plotWith(['plant']) || plotWith(['clear'])); if (veh && veh.kind === 'harvester') return { ...ripe, hint: '' }; const hv = T('veh_harvester'); return hv ? { ...hv, hint: 'drive' } : ripe; }
     case 'pen': { const hens = Qc.id === 'q11', k = hens ? 'poultry' : 'pen'; return { ...T(k), hint: Qc.id === 'q14' ? (S.animals.some(a => a.kind !== 'chicken' && L.animalState(a, t) === 'ready') ? 'collect' : 'feed') : 'buy' }; }
     case 'plot': { const p = Qc.id === 'q3' ? plotWith(['clear']) : Qc.id === 'q4' ? plotWith(['plant']) || plotWith(['clear']) : plotWith(['harvest']) || plotWith(['water']) || (growing() ? null : plotWith(['plant']) || plotWith(['clear'])); return water(p); }
+    case 'design': return { ...T('house'), hint: 'design' };
+    case 'bike': return veh && veh.kind === 'bike' ? null : { ...T('veh_bike'), hint: 'drive' };
+    case 'mela': return { ...T('mela'), hint: 'bhangra' };
+    case 'uple': return L.count(S, 'gobar') >= 1 ? { ...T('uple'), hint: 'uple' } : S.animals.some(a => a.kind !== 'chicken') ? { ...T('pen'), hint: gobarPiles.length ? 'gobar' : '' } : { ...T('pen'), hint: 'buy' };
+    case 'race': return { ...T('race'), hint: 'race' };
+    case 'tochan': return { ...T('tochan'), hint: 'tochan' };
     case 'dog': return moti ? { x: moti.x, z: moti.z, h: 1.5, r: 1, k: 'dog', hint: 'pet' } : null;
     case 'jetty': return { ...T('jetty'), hint: 'fish' };
     case 'mango': return { ...T('mango'), hint: 'mango' };
@@ -976,7 +1229,7 @@ function questTarget() {
 const qArrow = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.2, 4), new THREE.MeshBasicMaterial({ color: 0xffd21a, depthTest: false, transparent: true, opacity: 0.95 })); qArrow.rotation.x = PI; qArrow.renderOrder = 9; qArrow.visible = false; scene.add(qArrow);
 function updateHand(dt) {
   const Hd = $('hand'), Ed = $('edge'); G.handT = Math.max(0, (G.handT || 0) - dt); G.idleT = (me && (me.moving || job || (veh && Math.abs(veh.speed) > 0.3))) ? 0 : (G.idleT || 0) + dt;
-  const t = G.state === 'play' && !G.mini && !build && !modalOpen() ? questTarget() : null;
+  const t = G.state === 'play' && !G.mini && !build && !modalOpen() && !G.design && !G.inside ? questTarget() : null;
   qArrow.visible = !!t && !job; if (t) { qArrow.position.set(t.x, (t.h || 1) + 1.6 + Math.sin(G.t * 4) * 0.25, t.z); qArrow.rotation.y = G.t * 2; qArrow.scale.setScalar(veh ? 2.2 : 1.3); }
   const show = el => { const r = el.getBoundingClientRect(); Hd.style.left = r.left + r.width / 2 + 'px'; Hd.style.top = r.top + r.height * 0.55 + 'px'; Hd.classList.add('show'); };
   Hd.classList.remove('show'); Ed.classList.remove('show');
@@ -1044,7 +1297,7 @@ function openMap() {
 function update(dt) {
   G.t += dt;
   if (G.state === 'play' || G.state === 'home') {
-    updateMe(dt); updateMoti(dt); updateVillagers(dt); updateAnimals(dt); updateVehicles(dt); updateMango(dt); updateEvent(dt);
+    updateMe(dt); updateMoti(dt); updateVillagers(dt); updateAnimals(dt); updateVehicles(dt); updateMango(dt); updateEvent(dt); updateGobar(dt); trackBike(dt);
     if ((G.f2 = (G.f2 || 0) + 1) % 15 === 0) { updateFields(false); if (G.state === 'play' && L.refreshOrders(S, now())) { questCard(); sfx('bell'); } questCard(); if (sel && sel.k.startsWith('plot') && G.f2 % 60 === 0) openBubble(sel); }
     if (G.state === 'play') { updateNear(); updatePathGuide(dt); updateGps(dt); updateCoins(dt); if (G.f2 % 3 === 0) drawMini(); if (G.f2 % 15 === 7) questCard(); }
     if (tapMark.visible) { tapMark.userData.t -= dt; tapMark.scale.setScalar(1 + Math.max(0, 0.8 - tapMark.userData.t) * 0.8); tapMark.material.opacity = clamp(tapMark.userData.t, 0, 1); if (tapMark.userData.t <= 0 || (!me.path.length && !me.moving)) tapMark.visible = false; }
@@ -1074,7 +1327,7 @@ $('quitB').onclick = () => { sfx('pop'); endMini(); };
 onAdDone(() => { curMusic = ''; if (PF.set.music) music(G.state === 'home' ? 'title' : musicBase); });
 window.onAppPause = () => { if (G.state === 'play') save(); Music.stop(); curMusic = ''; Audio.suspend(); };
 window.onAppResume = () => { Audio.resume(); if (PF.set.music) music(G.state === 'home' ? 'title' : musicBase); };
-window.onBack = () => { if (modalOpen()) { closeModal(); for (const v of npcs) v.talking = false; return 'stay'; } if (G.mini) { endMini(); return 'stay'; } if (build) { endPlace(); return 'stay'; } if (veh) { exitVeh(); return 'stay'; } if (sel) { closeBubble(); return 'stay'; } if (G.state === 'play') { save(); goHome(); return 'stay'; } return 'exit'; };
+window.onBack = () => { if (G.inside) { leaveInside(false); return 'stay'; } if (G.design) { closeDesigner(false); return 'stay'; } if (modalOpen()) { closeModal(); for (const v of npcs) v.talking = false; return 'stay'; } if (G.mini) { endMini(); return 'stay'; } if (build) { endPlace(); return 'stay'; } if (veh) { exitVeh(); return 'stay'; } if (sel) { closeBubble(); return 'stay'; } if (G.state === 'play') { save(); goHome(); return 'stay'; } return 'exit'; };
 document.addEventListener('pointerdown', () => { Audio.resume(); if (G.state === 'home') music('title'); }, { once: true });
 
 // ---------------- boot ----------------
@@ -1088,10 +1341,10 @@ if (PF.set.music && !Q.get('fast')) { try { Audio.resume(); Music.play('title');
   const [natBuf, , , , meta] = await Promise.all([loadBin('nature.glb.pak'), loadTextures('gaon/tex/'), H.loadHumans(bin), A.loadAnimals(bin), fetch('gaon/trees/trees.json').then(r => r.json())]);
   const N = (await new GLTFLoader().parseAsync(natBuf, '')).scene.getObjectByName('nature'); setKits(new THREE.Group(), N);
   const texs = {}; await Promise.all(Object.keys(meta).map(async k => { const im = await loadImg(`gaon/trees/${k}.webp`); if (!im) return; const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; t.anisotropy = 4; texs[k] = t; }));
-  { const mr = Math.random; let sd = 24681; Math.random = () => (sd = sd * 16807 % 2147483647) / 2147483647; try { buildVillage(); } finally { Math.random = mr; } }   // the same village every time it loads
-  relocateBuildings(); makeFields(); makeVehicles(); setupTargets(); makePlayer(); syncWorld(); makeVillagers();
+  { const mr = Math.random; let sd = 24681; Math.random = () => (sd = sd * 16807 % 2147483647) / 2147483647; try { buildVillage(); buildFun(); } finally { Math.random = mr; } }   // the same village every time it loads
+  relocateBuildings(); makeFields(); makeVehicles(); setupTargets(); setupFunTargets(); makePlayer(); syncWorld(); makeVillagers();
   moti = new Walker(A.animal('dog'), me.x + 2, me.z + 1.5, 6.5); moti.a.play('idle');
-  plantTrees(texs, meta); makeCoins(); rebuildGrid();
+  plantTrees(texs, meta); makeCoins(); syncPlotSigns(); rebuildGrid();
   { const g = new THREE.Mesh(new THREE.SphereGeometry(0.7, 10, 6, 0, PI * 2, 0, PI / 2), texMat('soil', 0x9a7a5a)); g.scale.y = 0.35; g.visible = false; scene.add(g); trea.mound = g; }
   $('says').appendChild(ring);
   try { renderer.compile(scene, cam); } catch (e) { /* not needed */ }
@@ -1101,6 +1354,6 @@ if (PF.set.music && !Q.get('fast')) { try { Audio.resume(); Music.play('title');
   startLoop({ update, camera, active: () => G.state === 'play', frozen: () => G.state === 'load' });
   if (Q.get('play')) play();
 })().catch(e => { $('loading').textContent = '⚠️ ' + e.message; console.error(e); });
-window.__busy = () => !!job || jobs.length > 0; window.__S = () => S; window.__G = G; window.__L = L; window.__me = () => me; window.__tap = tap; window.__T = () => allTargets(); window.__open = k => { const t = allTargets().find(q => q.k === k); if (t) openBubble(t); return !!t; }; window.__camS = camS; window.__ev = k => startEvent(k); window.__fun = { startFishing, startCricket };
+window.__busy = () => !!job || jobs.length > 0; window.__S = () => S; window.__G = G; window.__L = L; window.__me = () => me; window.__tap = tap; window.__T = () => allTargets(); window.__open = k => { const t = allTargets().find(q => q.k === k); if (t) openBubble(t); return !!t; }; window.__camS = camS; window.__ev = k => startEvent(k); window.__fun = { goInside, startFishing, startCricket, startBhangra, startRace, startTochan, startUple, collectGobar, openDesigner, buildOnPlot, freePlots, drawDesigner };
 window.__veh = () => ({ VEH, veh, enterVeh, exitVeh, setImpl, DRV, FIELDS }); window.__walk = walkTo; window.__qt = () => questTarget();
 window.__place = (id, x, z, rot = 0) => { startPlace(id); build.fx = x; build.fz = z; build.rot = rot; placeGhost(); };

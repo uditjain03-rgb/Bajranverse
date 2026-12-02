@@ -19,7 +19,7 @@ export const OPTS = {
 export const KINDS = {
   mud_house: { w: 7, d: 6, fl: 1, kutcha: 1 }, brick_house: { w: 8, d: 7, fl: 1 }, kothi: { w: 9, d: 8, fl: 2 }, haveli: { w: 11, d: 10, fl: 2, big: 1 }, home: { w: 10, d: 8, fl: 2, big: 1 },
   kirana: { w: 7, d: 7, fl: 2, shop: 'KIRANA STORE', hi: 'किराना', awn: '#2a8ad8' }, dhaba: { w: 7, d: 7, fl: 1, shop: 'CHAI DHABA', hi: 'ढाबा', awn: '#e8402a' }, mithai: { w: 7, d: 7, fl: 2, shop: 'MITHAI SHOP', hi: 'मिठाई', awn: '#e8a020' },
-  chakki: { w: 7, d: 7, fl: 1, shop: 'ATTA CHAKKI', hi: 'आटा चक्की', awn: '#6a8a2a' }, dairy: { w: 8, d: 7, fl: 1, shop: 'DAIRY · PANEER', hi: 'डेयरी', awn: '#2a5ad8' },
+  chakki: { w: 7, d: 7, fl: 1, shop: 'ATTA CHAKKI', hi: 'आटा चक्की', awn: '#6a8a2a' }, dairy: { w: 8, d: 7, fl: 1, shop: 'DAIRY · PANEER', hi: 'डेयरी', awn: '#2a5ad8' }, milk: { w: 7, d: 7, fl: 1, shop: 'MILK COLLECTION', hi: 'दूध केंद्र', awn: '#2a5ad8' },
   school: { w: 14, d: 9, fl: 2, pub: 'GOVT. PRIMARY SCHOOL', hi: 'राजकीय विद्यालय' }, panchayat: { w: 14, d: 9, fl: 2, pub: 'GRAM PANCHAYAT', hi: 'ग्राम पंचायत' },
 };
 const R = (a, s) => a[Math.floor(s * a.length) % a.length];
